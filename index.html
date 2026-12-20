@@ -100,7 +100,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
    ===================================================================== */
 const CAT=["เสื้อ","กระโปรง / กางเกง","เข็มขัดและเครื่องหมาย","รองเท้า","การแต่งกายโดยรวม"];
 const ITEMS=[["เสื้อถูกต้องตามระเบียบ",20],["กระโปรง / กางเกงถูกต้อง",20],["เข็มขัดและเครื่องหมายถูกต้อง",20],["รองเท้าถูกต้องตามระเบียบ",20],["การแต่งกายโดยรวมเรียบร้อย",20]];
-const TABS={student:[["me","ภาพรวม"],["guide","คู่มือ"]],teacher:[["check","ตรวจ"],["dash","สรุป"],["req","คำร้อง"],["rooms","ห้อง"],["guide","คู่มือ"]],admin:[["dash","สรุป"],["req","คำร้อง"],["rooms","ห้อง"],["guide","คู่มือ"],["sys","ระบบ"]]};
+const TABS={student:[["me","ภาพรวม"],["guide","คู่มือ"]],teacher:[["check","ตรวจ"],["dash","สรุป"],["req","คำร้อง"],["rooms","ห้อง"],["guide","คู่มือ"]],admin:[["check","ตรวจ"],["dash","สรุป"],["req","คำร้อง"],["rooms","ห้อง"],["guide","คู่มือ"],["sys","ระบบ"]]};
 const ROLE={student:"นิสิต",teacher:"อาจารย์",admin:"ผู้ดูแลระบบ"};
 const K="uc_v3",$=id=>document.getElementById(id),uid=()=>Math.random().toString(36).slice(2,9),now=()=>new Date().toISOString();
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -125,7 +125,7 @@ const raw=st=>{let a=0,e=0;if(!Array.isArray(st)||st.length!=ITEMS.length||!st.e
 const calc=st=>{const r=raw(st);return r&&r.a?Math.min(100,Math.round(r.e/r.a*100)):null};
 const rawTx=st=>{const r=raw(st);return r&&r.a?"ได้ "+r.e+" จาก "+r.a+" คะแนนของหมวดที่เกี่ยวข้อง"+(r.a<100?" → ปรับเป็นฐาน 100":""):""};
 /* สิทธิ์ตามบทบาท — ตรวจซ้ำในทุกฟังก์ชันที่แก้ข้อมูล ไม่ใช่แค่ซ่อนปุ่ม (ฝั่งเบราว์เซอร์ยังถูกข้ามได้ ต้องบังคับซ้ำที่ Backend จริง) */
-const CAN={score:["teacher"],day:["teacher","admin"],reply:["teacher","admin"],rooms:["teacher","admin"],roomAdmin:["admin"],guide:["admin"],sys:["admin"],dash:["teacher","admin"]};
+const CAN={score:["teacher","admin"],day:["teacher","admin"],reply:["teacher","admin"],rooms:["teacher","admin"],roomAdmin:["teacher","admin"],owner:["admin"],guide:["admin"],sys:["admin"],dash:["teacher","admin"]};
 const can=a=>!!S.user&&(CAN[a]||[]).includes(S.user.role);
 const deny=()=>{toast("ไม่มีสิทธิ์ดำเนินการนี้");return false};
 const roomHash=()=>(location.hash.match(/^#room-([\w.-]{1,40})$/)||[])[1]||"";
@@ -137,8 +137,10 @@ S.mode=(()=>{try{return localStorage.getItem("uc_mode")=="p2"?"p2":"simple"}catc
 const P2=()=>S.mode=="p2";
 function setMode(m){S.mode=m=="p2"?"p2":"simple";try{localStorage.setItem("uc_mode",S.mode)}catch(e){}S.dr=null;S.rev=0;S.open="";render()}
 const chk=id=>DB.checks.filter(c=>c.sid==id).sort((a,b)=>a.at<b.at?-1:1);
-/* ห้องที่อาจารย์เห็น (v7 Least Privilege): เฉพาะห้องที่ผู้ดูแลมอบหมาย · ยังไม่มอบหมาย = ไม่เห็นห้องใด (เซิร์ฟเวอร์บังคับซ้ำอีกชั้น) */
-const myRoomIds=()=>!S.user||S.user.role!="teacher"?null:(DB.assign||[]).filter(a=>a.tid==S.user.id).map(a=>a.room);
+/* ห้องที่อาจารย์เห็น (v8 เจ้าของห้อง): ห้องที่ owner = ตนเอง (ก่อนรัน migrate() นับห้องจากตาราง assign เดิมด้วย) · เซิร์ฟเวอร์กรองและบังคับซ้ำทุกคำสั่ง */
+const myRoomIds=()=>!S.user||S.user.role!="teacher"?null:DB.rooms.filter(r=>r.owner==S.user.id||(!DB.mig&&(DB.assign||[]).some(a=>a.tid==S.user.id&&a.room==r.id))).map(r=>r.id);
+/* จัดการห้องนี้ได้ไหม (แก้ชื่อ/QR/ลบ): ผู้ดูแล = ทุกห้อง · อาจารย์ = ห้องของตน */
+const ownR=r=>!!r&&!!S.user&&(S.user.role=="admin"||(myRoomIds()||[]).includes(r.id));
 const noRoom=()=>S.user&&S.user.role=="teacher"&&!RMS().length;
 const RMS=()=>{const m=myRoomIds();return m?DB.rooms.filter(r=>m.includes(r.id)):DB.rooms};
 const allS=()=>RMS().flatMap(r=>r.st.map(s=>({id:s[0],n:s[1],r})));
@@ -187,7 +189,7 @@ async function seed(){
  const R=[["r1","วิทย์ เคมี ปี 1 ห้อง 1",[["6801001","สมชาย ใจดี"],["6801002","สมหญิง รักเรียน"],["6801003","เอ็ม พัฒนา"]]],["r2","บริหาร การตลาด ปี 2 ห้อง 2",[["6702001","นภา ศรีสุข"],["6702002","ธนา มั่นคง"],["6702003","พิมพ์ ดาวเด่น"]]]];
  const SEED={"6801001":[15,29,31],"6801002":[27,31,31],"6801003":[7,15,29],"6702001":[31,31,31],"6702002":[3,7,15],"6702003":[23,29,31]};
  DB={users:[{id:"admin",name:"ผู้ดูแลระบบ (จำลอง)",role:"admin",ph:p,demo:1},{id:"t01",name:T,role:"teacher",ph:p,demo:1}],rooms:[],checks:[],audit:[],notifs:[],reqs:[],closures:[],resets:[],absences:[],assign:[],guide:{},cfg:{base:""}};
- R.forEach(r=>{DB.rooms.push({id:r[0],name:r[1],demo:1,st:r[2]});r[2].forEach(s=>{DB.users.push({id:s[0],name:s[1],role:"student",ph:p,demo:1});SEED[s[0]].forEach((m,i)=>{const st=[0,1,2,3,4].map(b=>(m>>b)&1?"ok":"bad");DB.checks.push({id:uid(),sid:s[0],seq:i+1,st,notes:st.map(v=>v=="bad"?"ข้อมูลจำลอง":""),score:calc(st),by:T,at:new Date(D-(3-i)*d).toISOString(),day:dayOf(D-(3-i)*d),edits:[],demo:1})})})});
+ R.forEach(r=>{DB.rooms.push({id:r[0],name:r[1],demo:1,owner:"t01",st:r[2]});r[2].forEach(s=>{DB.users.push({id:s[0],name:s[1],role:"student",ph:p,demo:1});SEED[s[0]].forEach((m,i)=>{const st=[0,1,2,3,4].map(b=>(m>>b)&1?"ok":"bad");DB.checks.push({id:uid(),sid:s[0],seq:i+1,st,notes:st.map(v=>v=="bad"?"ข้อมูลจำลอง":""),score:calc(st),by:T,at:new Date(D-(3-i)*d).toISOString(),day:dayOf(D-(3-i)*d),edits:[],demo:1})})})});
  CAT.forEach(c=>DB.guide[c]={ref:"",text:"",img:""});save();
 }
 /* =====================================================================
@@ -219,7 +221,7 @@ async function api(fn,args,noTok){let r;const body=noTok?args:{p_token:TOK,...ar
  return j}
 function srvDrop(){TOK="";try{localStorage.removeItem("uc_tok")}catch(e){}S.user=null;S.dr=null;S.rev=0;S.open="";S.cf=null;S.rq=null;S.out=null;S.pw=null;S.rs=null;S.aud=null;DB=emptyDB();render()}
 async function sync(){const d=await api("uc_load",{p_days:S.loadDays});const g=d.guide||{};CAT.forEach(c=>{g[c]=g[c]||{ref:"",text:"",img:""}});
- DB={users:d.users||[],rooms:d.rooms||[],checks:(d.checks||[]).map(c=>({...c,memo:c.memo||undefined})),reqs:d.reqs||[],notifs:d.notifs||[],audit:d.audit||[],closures:d.closures||[],resets:d.resets||[],absences:d.absences||[],assign:d.assign||[],loaded:d.loaded||null,snap:d.snap||null,guide:g,cfg:d.cfg||{base:""}};
+ DB={users:d.users||[],rooms:d.rooms||[],checks:(d.checks||[]).map(c=>({...c,memo:c.memo||undefined})),reqs:d.reqs||[],notifs:d.notifs||[],audit:d.audit||[],closures:d.closures||[],resets:d.resets||[],absences:d.absences||[],assign:d.assign||[],loaded:d.loaded||null,mig:!!d.mig,snap:d.snap||null,guide:g,cfg:d.cfg||{base:""}};
  if(d.me)S.user={id:d.me.id,name:d.me.name,role:d.me.role};S.mustPw=d.me&&d.me.must_change;S.synced=Date.now();return d}
 /* เรียกฟังก์ชันเปลี่ยนข้อมูล → โหลดข้อมูลล่าสุด → แจ้งผล (กันกดซ้ำระหว่างรอ) */
 async function srv(fn,args,ok){if(S.busy)return null;S.busy=1;S.toast="กำลังบันทึก…";render();
@@ -236,8 +238,8 @@ async function srvSaveNew(d){const day=d.day||S.evalDate,r=await srv("uc_save_ch
 async function srvUndo(cid){const c=DB.checks.find(x=>x.id==cid);const r=await srv("uc_undo_check",{p_cid:cid});if(!r||!c)return;
  S.open=c.sid;S.dr=can("score")?{...newDr(c.sid),st:c.st.slice(),notes:c.notes.slice(),memo:c.memo||""}:null;toast("เลิกทำแล้ว — แก้ไขฟอร์มแล้วบันทึกใหม่ได้")}
 async function srvAdd(room,list,clr,d0,b0){d0=d0||0;b0=b0||0;const r=await srv("uc_add_students",{p_room:room.id,p_list:list});if(!r)return;
- const dup=r.dup+d0,bad=r.bad+b0;if(!r.ok){S.merr="ไม่มีรายชื่อที่เพิ่มได้ (ซ้ำ "+dup+" · อ่านไม่ได้ "+bad+")";return render()}
- S.merr=dup||bad?"เพิ่ม "+r.ok+" คน · ข้าม: ซ้ำ "+dup+" · อ่านไม่ได้ "+bad:"";S.imp=null;S.clr=clr;
+ const nf=(r.fail!=null?r.fail:(r.dup||0)+(r.bad||0))+d0+b0;if(!r.ok){S.merr="เพิ่มไม่ได้"+(nf>1?" ("+nf+" รายการ)":"");return render()}
+ S.merr=nf?"เพิ่ม "+r.ok+" คน · เพิ่มไม่ได้ "+nf+" รายการ":"";S.imp=null;S.clr=clr;
  if(r.creds&&r.creds.length)return showCreds(r.creds,"รหัสผ่านเริ่มต้นของนิสิตที่เพิ่ม "+r.ok+" คน","initial-pw-"+room.name);toast("เพิ่มนิสิต "+r.ok+" คน")}
 /* v7: แสดงรหัสผ่านชั่วคราวครั้งเดียว (ระบบไม่เก็บรหัสจริง ดูซ้ำไม่ได้) → ดาวน์โหลด CSV/คัดลอกไปแจก แล้วผู้ใช้ต้องเปลี่ยนเมื่อเข้าครั้งแรก */
 function showCreds(rows,t,f){S.out={t:t+" — แสดงครั้งเดียว ดาวน์โหลดหรือคัดลอกเก็บไว้ก่อนปิด",tx:"\ufeff"+[["รหัสผู้ใช้","ชื่อ","รหัสผ่านเริ่มต้น"]].concat(rows.map(x=>[x[0],x[1],x[2]])).map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n"),f:String(f).replace(/[^\w\u0E00-\u0E7F-]+/g,"_")+"-"+todayKey()+".csv",cred:1};render()}
@@ -298,7 +300,10 @@ async function init(){if(SRV){window.addEventListener("hashchange",()=>{S.hr=roo
  if(d){const v=validate(d);if(!v.errs.length){DB=v.db;if(v.warn.length)save()}else{try{localStorage.setItem(K+"_corrupt",txt)}catch(e){}S.boot="ข้อมูลในเบราว์เซอร์เสียหาย ("+v.errs[0]+") — ระบบเก็บสำเนาไว้ที่ "+K+"_corrupt และเริ่มด้วยข้อมูลจำลองใหม่ ผู้ดูแลสามารถกู้คืนจากไฟล์สำรองได้"}}
  if(!DB)await seed();
  /* v7 (โหมดต้นแบบ): ข้อมูลเดิมที่ยังไม่มีการกำหนดอาจารย์ประจำห้องเลย → กำหนดอาจารย์ทุกคนให้ทุกห้องครั้งเดียว (คงพฤติกรรมเดิม) ผู้ดูแลแก้ได้ที่แท็บห้อง */
- if(!(DB.assign||[]).length&&DB.rooms.length){DB.assign=DB.users.filter(u=>u.role=="teacher").flatMap(t=>DB.rooms.map(r=>({tid:t.id,room:r.id})));save()}
+ if(!DB.mig&&!(DB.assign||[]).length&&DB.rooms.length){DB.assign=DB.users.filter(u=>u.role=="teacher").flatMap(t=>DB.rooms.map(r=>({tid:t.id,room:r.id})));save()}
+ /* v8 (โหมดต้นแบบ): ห้องที่ยังไม่มีเจ้าของ และมีอาจารย์ใน assign คนเดียว → เป็นเจ้าของ (กติกาเดียวกับ migrate() ฝั่งเซิร์ฟเวอร์) */
+ /* ทำครั้งเดียว (DB.mig เก็บในเบราว์เซอร์) — ถ้าผู้ดูแลเอาเจ้าของออกภายหลัง จะไม่ถูกกำหนดกลับ */
+ if(!DB.mig){DB.rooms.forEach(r=>{if(r.owner)return;const t=[...new Set((DB.assign||[]).filter(a=>a.room==r.id).map(a=>a.tid))];if(t.length==1)r.owner=t[0]});DB.mig=true;save()}
  window.addEventListener("hashchange",()=>{S.hr=roomHash();if(S.hr&&!S.user)S.role="student";applyHr();render()});
  render()}
 function applyHr(){if(!S.user||!S.hr||S.user.role=="student")return;const r=DB.rooms.find(x=>x.id==S.hr);if(!r)return;S.room=r.id;S.rm=r.id;S.open="";S.dr=null;S.rep="";if(S.user.role=="teacher")S.tab="check"}
@@ -401,12 +406,12 @@ function undoSave(){const cid=S.undo;S.undo=null;clearTimeout(tT);if(SRV)return 
 /* ---------- ห้อง/นิสิต ---------- */
 const curRoom=()=>RMS().find(x=>x.id==S.rm)||RMS()[0];
 const nkey=s=>String(s).trim().replace(/\s+/g," ").toLowerCase();
-async function addRoom(){if(!can("roomAdmin"))return deny();const n=$("nr").value.trim().replace(/\s+/g," ");if(!n){S.merr="กรุณากรอกชื่อห้อง";return render()}if(n.length>80){S.merr="ชื่อห้องยาวเกิน 80 ตัวอักษร";return render()}if(DB.rooms.some(r=>nkey(r.name)==nkey(n))){S.merr="มีห้องชื่อนี้อยู่แล้ว";return render()}if(SRV){const x=await srv("uc_add_room",{p_name:n});if(x){S.rm=x.id;S.qr="";S.merr="";S.clr=["nr"];toast("เพิ่มห้องแล้ว")}return}const r={id:"r"+uid(),name:n,st:[]};DB.rooms.push(r);if(S.user.role=="teacher")(DB.assign=DB.assign||[]).push({tid:S.user.id,room:r.id});S.rm=r.id;S.qr="";S.merr="";S.clr=["nr"];log("เพิ่มห้อง",n);save();toast("เพิ่มห้องแล้ว")}
+async function addRoom(){if(!can("roomAdmin"))return deny();const n=$("nr").value.trim().replace(/\s+/g," ");if(!n){S.merr="กรุณากรอกชื่อห้อง";return render()}if(n.length>80){S.merr="ชื่อห้องยาวเกิน 80 ตัวอักษร";return render()}if(DB.rooms.some(r=>nkey(r.name)==nkey(n))){S.merr="มีห้องชื่อนี้อยู่แล้ว";return render()}if(SRV){const x=await srv("uc_add_room",{p_name:n});if(x){S.rm=x.id;S.qr="";S.merr="";S.clr=["nr"];toast("เพิ่มห้องแล้ว")}return}const r={id:"r"+uid(),name:n,owner:S.user.role=="teacher"?S.user.id:"",st:[]};DB.rooms.push(r);S.rm=r.id;S.qr="";S.merr="";S.clr=["nr"];log("เพิ่มห้อง",n);save();toast("เพิ่มห้องแล้ว")}
 async function addStudent(){if(!can("rooms"))return deny();const r=curRoom();if(!r){S.merr="กรุณาเพิ่มห้องก่อน";return render()}const i=$("ni").value.trim(),n=$("nn").value.trim().replace(/\s+/g," ");
  if(!/^\d{5,12}$/.test(i)){S.merr="รหัสนิสิตต้องเป็นตัวเลข 5–12 หลัก";return render()}if(!n){S.merr="กรุณากรอกชื่อ-นามสกุล";return render()}
  if(SRV)return srvAdd(r,[[i,n]],["ni","nn"]);
  const ph=await hh(i);/* ตรวจซ้ำหลัง await เพื่อกันกดปุ่มซ้ำแล้วได้ข้อมูลซ้ำ */
- if(DB.users.some(u=>u.id==i)){S.merr="รหัส "+i+" มีในระบบแล้ว"+(allS().find(s=>s.id==i)?" (ห้อง "+allS().find(s=>s.id==i).r.name+")":"");return render()}
+ if(DB.users.some(u=>u.id==i)){S.merr="เพิ่มไม่ได้";return render()}
  r.st.push([i,n]);DB.users.push({id:i,name:n,role:"student",ph});S.merr="";S.clr=["ni","nn"];log("เพิ่มนิสิต",i+" "+n+" → "+r.name);save();toast("เพิ่ม "+n+" แล้ว (รหัสผ่านเริ่มต้น = รหัสนิสิต)")}
 /* ---------- นำเข้ารายชื่อจากไฟล์ ----------
    รองรับ: Excel .xlsx .xlsm .xlsb .xls · LibreOffice .ods · .csv .tsv .txt (UTF-8 / UTF-16 / ภาษาไทย Windows-874/TIS-620)
@@ -479,7 +484,7 @@ async function addBulk(){if(!can("rooms"))return deny();const r=curRoom();if(!r)
  const rows=[];let dup=0,bad=0;const seen=new Set();
  for(const ln of $("nb").value.split(/\r?\n/)){if(!ln.trim())continue;const m=ln.trim().replace(/^"|"$/g,"").match(/^(\d{5,12})["\s,;\t]+(.+)$/);if(!m){bad++;continue}
   if(seen.has(m[1])||DB.users.some(u=>u.id==m[1])){dup++;continue}seen.add(m[1]);rows.push([m[1],m[2].replace(/["]/g,"").replace(/[,;\t]+/g," ").replace(/\s+/g," ").trim()])}
- if(SRV){if(!rows.length){S.merr="ไม่มีรายชื่อที่เพิ่มได้ (ซ้ำ "+dup+" · อ่านไม่ได้ "+bad+")";return render()}return srvAdd(r,rows,["nb"],dup,bad)}
+ if(SRV){if(!rows.length){S.merr="เพิ่มไม่ได้ "+(dup+bad)+" รายการ";return render()}return srvAdd(r,rows,["nb"],dup,bad)}
  for(const x of rows)x.push(await hh(x[0]));
  let ok=0;for(const x of rows){if(DB.users.some(u=>u.id==x[0])){dup++;continue}r.st.push([x[0],x[1]]);DB.users.push({id:x[0],name:x[1],role:"student",ph:x[2]});ok++}
  if(!ok){S.merr="ไม่มีรายชื่อที่เพิ่มได้ (ซ้ำ "+dup+" · อ่านไม่ได้ "+bad+")";return render()}
@@ -496,18 +501,36 @@ function purge(ids){const X=new Set(ids),C=new Set(DB.checks.filter(c=>X.has(c.s
 function askDelStudent(id){if(!can("rooms"))return deny();if(!allS().some(s=>s.id==id))return toast("ไม่พบนิสิต");
  ask("ลบนิสิต "+nm(id)+" ("+id+")?\nข้อมูลที่จะถูกลบด้วย: "+impTx(impact([id]))+"\nย้อนกลับไม่ได้ (ยกเว้นกู้คืนจากไฟล์สำรอง)",()=>delStudent(id))}
 function delStudent(id){if(!can("rooms"))return deny();if(SRV)return srv("uc_del_student",{p_sid:id},"ลบนิสิตและข้อมูลที่เกี่ยวข้องแล้ว").then(()=>{if(S.rep==id)S.rep="";if(S.open==id)S.open=""});const n=nm(id),x=impact([id]);purge([id]);log("ลบนิสิต",id+" "+n+" · "+impTx(x));save();toast("ลบนิสิตและข้อมูลที่เกี่ยวข้องแล้ว")}
-function askDelRoom(id){if(!can("roomAdmin"))return deny();const r=DB.rooms.find(x=>x.id==id);if(!r)return toast("ไม่พบห้อง");
+function askDelRoom(id){if(!can("roomAdmin"))return deny();const r=DB.rooms.find(x=>x.id==id);if(!r||!ownR(r))return toast("ไม่พบห้อง หรือคุณไม่มีสิทธิ์ในห้องนี้");if(S.user.role!="admin"&&r.st.length)return toast("ลบห้องได้เมื่อไม่มีนิสิตในห้องแล้ว");
  ask("ลบห้อง “"+r.name+"”?\nนิสิต "+r.st.length+" คน และข้อมูลที่จะถูกลบด้วย: "+impTx(impact(r.st.map(s=>s[0])))+"\nย้อนกลับไม่ได้ (ยกเว้นกู้คืนจากไฟล์สำรอง)",()=>delRoom(id))}
 function delRoom(id){if(!can("roomAdmin"))return deny();if(SRV)return srv("uc_del_room",{p_room:id},"ลบห้องและข้อมูลที่เกี่ยวข้องแล้ว").then(r=>{if(r){if(S.room==id)S.room="all";S.rm="";S.qr=""}});const r=DB.rooms.find(x=>x.id==id);if(!r)return;const ids=r.st.map(s=>s[0]),x=impact(ids);
  purge(ids);DB.rooms=DB.rooms.filter(y=>y.id!=id);DB.closures=(DB.closures||[]).filter(c=>c.room!=id);DB.resets=(DB.resets||[]).filter(c=>c.room!=id);DB.assign=(DB.assign||[]).filter(a=>a.room!=id);if(S.room==id)S.room="all";S.rm="";S.qr="";log("ลบห้อง",r.name+" · นิสิต "+ids.length+" คน · "+impTx(x));save();toast("ลบห้องและข้อมูลที่เกี่ยวข้องแล้ว")}
 /* ---------- QR ประจำห้อง ---------- */
-const qrBase=()=>((DB.cfg&&DB.cfg.base)||location.href).split("#")[0];
-function qrWarn(){const b=qrBase();
+/* v8: QR รายห้อง — ใช้ URL ของห้อง (ถ้าตั้งไว้) ไม่งั้นใช้ค่ากลางของผู้ดูแล ไม่งั้นใช้ URL ปัจจุบัน · QR มีแค่รหัสห้อง ไม่มีข้อมูลส่วนบุคคล */
+const qrBase=r=>((r&&r.qr)||(DB.cfg&&DB.cfg.base)||location.href).split("#")[0];
+function qrWarn(r){const b=qrBase(r);
  if(!/^https?:\/\//i.test(b))return"ไฟล์นี้ถูกเปิดแบบ "+b.split(":")[0]+": ซึ่งโทรศัพท์เครื่องอื่นเปิดไม่ได้ — ต้องนำไฟล์ขึ้นเว็บโฮสต์ (https) แล้วกรอก URL ด้านล่างก่อนสร้าง QR";
  if(/^https?:\/\/(localhost|127\.|\[::1\])/i.test(b))return"URL เป็น localhost — โทรศัพท์เครื่องอื่นเปิดไม่ได้ กรุณากรอก URL เว็บไซต์จริง";
  if(/^http:/i.test(b))return"URL เป็น http (ไม่เข้ารหัส) — ควรใช้ https เมื่อใช้งานจริง";return""}
-function setBase(){if(!can("roomAdmin"))return deny();const v=$("qb").value.trim();if(v){let u;try{u=new URL(v)}catch(e){}if(!u||!/^https?:$/.test(u.protocol)){S.merr="URL ไม่ถูกต้อง (ต้องขึ้นต้นด้วย https://)";return render()}DB.cfg.base=u.href.split("#")[0]}else DB.cfg.base="";if(SRV){const b=DB.cfg.base;return srv("uc_set_cfg",{p_base:b},"บันทึก URL แล้ว").then(r=>{if(r){S.merr="";S.qr="";S.clr=["qb"]}})}S.merr="";S.qr="";S.clr=["qb"];log("ตั้งค่า URL สำหรับ QR",DB.cfg.base||"(ใช้ URL ปัจจุบัน)");save();toast("บันทึก URL แล้ว")}
-function mkQR(id){if(!can("rooms"))return deny();if(!DB.rooms.some(r=>r.id==id))return;S.qr=qrBase()+"#room-"+id;render()}
+function setBase(){if(!can("owner"))return deny();const v=$("qb").value.trim();if(v){let u;try{u=new URL(v)}catch(e){}if(!u||!/^https?:$/.test(u.protocol)){S.merr="URL ไม่ถูกต้อง (ต้องขึ้นต้นด้วย https://)";return render()}DB.cfg.base=u.href.split("#")[0]}else DB.cfg.base="";if(SRV){const b=DB.cfg.base;return srv("uc_set_cfg",{p_base:b},"บันทึก URL แล้ว").then(r=>{if(r){S.merr="";S.qr="";S.clr=["qb"]}})}S.merr="";S.qr="";S.clr=["qb"];log("ตั้งค่า URL สำหรับ QR",DB.cfg.base||"(ใช้ URL ปัจจุบัน)");save();toast("บันทึก URL แล้ว")}
+function mkQR(id){const r=RMS().find(x=>x.id==id);if(!can("rooms")||!ownR(r))return deny();S.qr=qrBase(r)+"#room-"+id;render()}
+function setRoomQr(id){const r=RMS().find(x=>x.id==id);if(!ownR(r))return deny();let v=(($("rqb")||{}).value||"").trim();if(v){let u;try{u=new URL(v)}catch(e){}if(!u||!/^https?:$/.test(u.protocol)){S.merr="URL ไม่ถูกต้อง (ต้องขึ้นต้นด้วย https://)";return render()}v=u.href.split("#")[0]}
+ if(SRV)return srv("uc_set_room_qr",{p_room:id,p_base:v},"บันทึก URL ของห้องแล้ว").then(x=>{if(x){S.merr="";S.qr="";S.clr=["rqb"]}});r.qr=v;log("ตั้ง URL สำหรับ QR ของห้อง",r.name+": "+(v||"(ค่ากลาง)"));save();S.merr="";S.qr="";S.clr=["rqb"];toast("บันทึก URL ของห้องแล้ว")}
+/* v8 ผู้ดูแล: กำหนด/โอนเจ้าของห้อง */
+function setOwner(rid,tid){if(!can("owner"))return deny();const r=DB.rooms.find(x=>x.id==rid);if(!r)return;const tn=id=>id?(DB.users.find(u=>u.id==id)||{name:id}).name+" ("+id+")":"ไม่มีเจ้าของ";
+ if((r.owner||"")==tid)return;ask((r.owner?"โอนเจ้าของห้อง ":"กำหนดเจ้าของห้อง ")+r.name+"\nจาก "+tn(r.owner)+" → "+tn(tid)+"\nคะแนน ประวัติ คำร้อง และรายชื่อนิสิตยังอยู่ครบ · เจ้าของเดิมหมดสิทธิ์เข้าห้องนี้ทันที",async()=>{
+  if(SRV)return srv("uc_set_owner",{p_room:rid,p_tid:tid},"บันทึกเจ้าของห้องแล้ว");const o=r.owner||"";r.owner=tid;log(o?"โอนเจ้าของห้อง":"กำหนดเจ้าของห้อง",r.name+": "+tn(o)+" → "+tn(tid));save();toast("บันทึกเจ้าของห้องแล้ว")})}
+function ownerCard(r){const T=DB.users.filter(u=>u.role=="teacher");
+ return`<div class="card"><b>เจ้าของห้อง (อาจารย์ผู้รับผิดชอบ)</b><p class="sub">เจ้าของห้องเห็นและจัดการได้เฉพาะห้องของตน · ห้องที่ไม่มีเจ้าของ ผู้ดูแลเป็นผู้รับผิดชอบ (รวมถึงคำร้อง) · การโอนไม่ลบข้อมูลใด ๆ</p>
+ <select id="own" onchange="setOwner('${r.id}',this.value)" style="margin-top:8px"><option value="" ${r.owner?"":"selected"}>— ยังไม่มีเจ้าของ —</option>${T.map(t=>`<option value="${esc(t.id)}" ${r.owner==t.id?"selected":""}>${esc(t.name)} (${esc(t.id)})</option>`).join("")}${r.owner&&!T.some(t=>t.id==r.owner)?`<option selected value="${esc(r.owner)}">${esc(r.owner)} (ไม่พบบัญชี)</option>`:""}</select>
+ ${!DB.mig&&(DB.assign||[]).some(a=>a.room==r.id)?`<p class="note">ระบบเดิม (ก่อน migrate): อาจารย์ประจำห้อง ${esc((DB.assign||[]).filter(a=>a.room==r.id).map(a=>a.tid).join(", "))} ยังเข้าห้องนี้ได้จนกว่าจะรัน migrate()</p>`:""}</div>`}
+/* v8 อาจารย์: สำรองข้อมูลเฉพาะห้องของตน (ไม่มีรหัสผ่าน ไม่มีข้อมูลห้องอื่น) */
+async function backupMine(){if(!S.user||S.user.role!="teacher")return deny();
+ if(!SRV){const ids=new Set(RMS().map(r=>r.id)),sid=new Set(RMS().flatMap(r=>r.st.map(s=>s[0])));const at=now();
+  S.out={t:"สำรองข้อมูลห้องของฉัน (JSON)",tx:JSON.stringify({app:"uniform-check",ver:8,scope:"teacher",at,tables:{rooms:RMS(),checks:DB.checks.filter(c=>sid.has(c.sid)),absences:(DB.absences||[]).filter(a=>sid.has(a.sid)),closures:(DB.closures||[]).filter(c=>ids.has(c.room)),reqs:DB.reqs.filter(r=>sid.has(r.sid))}}),f:"uniform-check-my-rooms-"+at.slice(0,10)+".json",big:1};return render()}
+ if(S.busy)return;S.busy=1;S.toast="กำลังสร้างไฟล์สำรอง…";render();
+ try{const b=await api("uc_backup",{});S.busy=0;S.toast="";S.out={t:"สำรองข้อมูลห้องของฉัน (JSON) — "+bkCnt(b.counts||{}),tx:JSON.stringify(b),f:"uniform-check-my-rooms-"+b.at.slice(0,10)+".json",big:1};render()}
+ catch(e){S.busy=0;S.toast="";toast(e.message)}}
 function cpTxt(t){const fb=()=>{const x=document.createElement("textarea");x.value=t;document.body.appendChild(x);x.select();try{document.execCommand("copy")}catch(e){}x.remove()};
  try{navigator.clipboard.writeText(t).then(()=>toast("คัดลอกแล้ว"),()=>{fb();toast("คัดลอกแล้ว")})}catch(e){fb();toast("คัดลอกแล้ว")}}
 /* ---------- คำร้อง ---------- */
@@ -588,7 +611,7 @@ function loginView(){const st=S.role=="student";
  <label>รหัสผ่าน</label><input id="p" type="password" autocomplete="current-password" onkeydown="if(event.key=='Enter')login()">
  ${S.err?`<div class="err">${esc(S.err)}</div>`:""}<button class="btn" onclick="login()">เข้าสู่ระบบ</button>
  ${SRV?`<p class="note" style="margin-top:14px">🔒 เชื่อมต่อฐานข้อมูลกลาง — ข้อมูลตรงกันทุกเครื่อง · เข้าครั้งแรกใช้รหัสผ่านเริ่มต้นที่ได้รับจากอาจารย์/ผู้ดูแล แล้วระบบจะให้ตั้งรหัสใหม่</p><details class="note"><summary style="cursor:pointer">ลืมรหัสผ่าน?</summary>นิสิต: แจ้งอาจารย์ประจำห้องให้กด 🔑 รีเซ็ต · อาจารย์: แจ้งผู้ดูแลระบบ · ผู้ดูแลระบบ: รีเซ็ตได้ที่ Apps Script (ดูคู่มือ) — ระบบจะออกรหัสชั่วคราวใหม่ให้ และรหัสเดิมจะใช้ไม่ได้ทันที · เข้าผิด 5 ครั้งระบบล็อก 5 นาที</details>`:`<div class="warnb" style="margin-top:14px">⚠ <b>ต้นแบบ</b> — ข้อมูลตั้งต้นเป็นข้อมูลจำลอง ทุกอย่างเก็บในเบราว์เซอร์เครื่องนี้ ไม่ใช่ฐานข้อมูลกลาง<br>บัญชีทดลอง: นิสิต <b>6801001</b> · อาจารย์ <b>t01</b> · ผู้ดูแล <b>admin</b> · รหัสผ่านทุกบัญชี <b>demo1234</b><br>เลือกบทบาทให้ตรงกับบัญชี ระบบจะไม่ให้เข้าข้ามบทบาท · ระบบต้นแบบนี้ยังไม่มีความปลอดภัยระดับใช้งานจริง</div>`}</div>`}
-function head(){const u=S.user;return`<header><div class="logo"><div class="mark"><img src="${LOGO}" alt="Uniform Check"></div><div><h1>UNIFORM CHECK</h1><p class="sub">${esc(u.name)} · ${ROLE[u.role]} · วันนี้ ${fdate(todayKey())}</p></div></div><div class="flex" style="flex-wrap:nowrap">${SRV?`<button class="sm" onclick="S.pw={};render()" title="เปลี่ยนรหัสผ่าน">🔑</button>`:""}<button class="sm" onclick="logout()">ออก</button></div></header>${SRV?"":`<div class="warnb">โหมดต้นแบบ: ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น (ไม่มี Backend) · ข้อมูลที่มีป้าย [จำลอง] เป็นตัวอย่าง</div>`}${S.off?`<div class="warnb">📴 ออฟไลน์ — ยังบันทึกไม่ได้ ข้อมูลบนจอเป็นข้อมูลล่าสุดที่โหลดไว้</div>`:""}${noRoom()?`<div class="warnb">ยังไม่มีห้องเรียนที่ได้รับมอบหมาย กรุณาติดต่อผู้ดูแลระบบ</div>`:""}${S.hr&&u.role!="student"?hrBar():""}`}
+function head(){const u=S.user;return`<header><div class="logo"><div class="mark"><img src="${LOGO}" alt="Uniform Check"></div><div><h1>UNIFORM CHECK</h1><p class="sub">${esc(u.name)} · ${ROLE[u.role]} · วันนี้ ${fdate(todayKey())}</p></div></div><div class="flex" style="flex-wrap:nowrap">${SRV?`<button class="sm" onclick="S.pw={};render()" title="เปลี่ยนรหัสผ่าน">🔑</button>`:""}<button class="sm" onclick="logout()">ออก</button></div></header>${SRV?"":`<div class="warnb">โหมดต้นแบบ: ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น (ไม่มี Backend) · ข้อมูลที่มีป้าย [จำลอง] เป็นตัวอย่าง</div>`}${S.off?`<div class="warnb">📴 ออฟไลน์ — ยังบันทึกไม่ได้ ข้อมูลบนจอเป็นข้อมูลล่าสุดที่โหลดไว้</div>`:""}${noRoom()?`<div class="warnb">ยังไม่มีห้องเรียน — สร้างห้องของคุณได้ที่แท็บ "ห้อง"</div>`:""}${S.hr&&u.role!="student"?hrBar():""}`}
 function hrBar(){const r=DB.rooms.find(x=>x.id==S.hr);return`<div class="${r?"card":"warnb"} flex" style="justify-content:space-between;padding:10px 14px">${r?`<span>📷 เปิดจาก QR ห้อง <b>${rn(r)}</b> — กรองเฉพาะห้องนี้</span>`:`<span>ไม่พบห้องตาม QR ในข้อมูลของเครื่องนี้ (รหัส ${esc(S.hr)})</span>`}<button class="sm" onclick="clearHr()">ปิด</button></div>`}
 function nav(){return`<nav><div>${TABS[S.user.role].map(t=>`<button class="${S.tab==t[0]?"on":""}" onclick="S.tab='${t[0]}';S.rep='';S.dr=null;S.rev=0;S.merr='';S.sm=null;S.imp=null;render()">${t[1]}${t[0]=="req"?" ("+DB.reqs.filter(r=>r.st=="wait").length+")":""}</button>`).join("")}</div></nav>`}
 function absCard(id,self){const A=(DB.absences||[]).filter(a=>a.sid==id&&(self||inDayRng(a.day))).sort((a,b)=>a.day<b.day?1:-1);if(!A.length)return"";
@@ -703,29 +726,30 @@ function toggleAssign(rid,tid){if(!can("sys"))return deny();const cur=(DB.assign
  if(SRV)return srv("uc_set_assign",{p_room:rid,p_tids:nx},"บันทึกอาจารย์ประจำห้องแล้ว");
  DB.assign=(DB.assign||[]).filter(a=>a.room!=rid).concat(nx.map(t=>({tid:t,room:rid})));log("กำหนดอาจารย์ประจำห้อง",rid+": "+nx.join(", "));save();toast("บันทึกอาจารย์ประจำห้องแล้ว")}
 /* v7.1: แก้ชื่อห้อง (ผู้ดูแล) */
-async function renameRoom(id){if(!can("roomAdmin"))return deny();const r=DB.rooms.find(x=>x.id==id),n=(($("rnm")||{}).value||"").trim().replace(/\s+/g," ");if(!r)return;
+async function renameRoom(id){const r=DB.rooms.find(x=>x.id==id);if(!can("roomAdmin")||!ownR(r))return deny();const n=(($("rnm")||{}).value||"").trim().replace(/\s+/g," ");
  if(!n){S.merr="กรุณากรอกชื่อห้อง";return render()}if(n.length>80){S.merr="ชื่อห้องยาวเกิน 80 ตัวอักษร";return render()}if(DB.rooms.some(x=>x.id!=id&&nkey(x.name)==nkey(n))){S.merr="มีห้องชื่อนี้อยู่แล้ว";return render()}
  if(n==r.name){S.ren="";return render()}
  if(SRV){const x=await srv("uc_rename_room",{p_room:id,p_name:n});if(x){S.ren="";S.merr="";toast("แก้ชื่อห้องแล้ว")}return}
  const o=r.name;r.name=n;log("แก้ชื่อห้อง",o+" → "+n);save();S.ren="";S.merr="";toast("แก้ชื่อห้องแล้ว")}
 /* v7.1 ผู้ดูแล: รายการห้องทั้งหมด + อาจารย์ที่รับผิดชอบ */
-function roomListCard(rid){const tn=id=>(DB.users.find(u=>u.id==id)||{name:id}).name;
- return`<div class="card"><b>ห้องเรียนทั้งหมด (${DB.rooms.length})</b><p class="sub">แตะชื่อห้องเพื่อจัดการ · ห้องที่ยังไม่มีอาจารย์ อาจารย์จะไม่เห็นห้องนั้น</p>${DB.rooms.map(x=>{const T=(DB.assign||[]).filter(a=>a.room==x.id).map(a=>tn(a.tid));return`<div class="row" style="cursor:pointer;${x.id==rid?"background:var(--soft,#eef2ff);border-radius:10px;padding-left:8px":""}" onclick="S.rm='${x.id}';S.qr='';S.merr='';S.ren='';render()"><span>${rn(x)}<br><span class="sub">นิสิต ${x.st.length} คน · ${T.length?"อาจารย์: "+esc(T.join(", ")):"⚠ ยังไม่มีอาจารย์"}</span></span><span class="sub">${x.id==rid?"กำลังเลือก":"›"}</span></div>`}).join("")||'<p class="empty">ยังไม่มีห้อง</p>'}</div>`}
-function roomsView(){const r=curRoom(),rid=r&&r.id,w=qrWarn(),ad=can("roomAdmin");
- if(!ad&&!RMS().length)return'<div class="card empty">ยังไม่มีห้องเรียนที่ได้รับมอบหมาย กรุณาติดต่อผู้ดูแลระบบ</div>';
- return`<div class="card"><label style="margin-top:0">${ad?"ห้องเรียน":"ห้องเรียนที่ได้รับมอบหมาย"}</label><select id="rmsel" onchange="S.rm=this.value;S.qr='';S.merr='';S.ren='';render()">${RMS().map(x=>`<option value="${x.id}" ${x.id==rid?"selected":""}>${rn(x)} (${x.st.length})</option>`).join("")}</select>
- ${ad?`${r?(S.ren==rid?`<div class="flex" style="margin-top:8px"><input id="rnm" value="${esc(r.name)}" maxlength="80" onkeydown="if(event.key=='Enter')renameRoom('${rid}')"><button class="sm" onclick="renameRoom('${rid}')">บันทึกชื่อ</button><button class="sm" onclick="S.ren='';S.merr='';render()">ยกเลิก</button></div>`:`<button class="sm" style="margin-top:8px" onclick="S.ren='${rid}';render()">✎ แก้ชื่อห้องนี้</button>`):""}
- <label>สร้างห้องเรียนใหม่</label><div class="flex"><input id="nr" data-keep maxlength="80" placeholder="ชื่อห้องใหม่ เช่น วิทย์ ชีววิทยา ปี 1 ห้อง 1"><button class="sm" onclick="addRoom()">เพิ่มห้อง</button></div>`:`<p class="note">การสร้าง แก้ชื่อ ลบห้อง และกำหนดอาจารย์ประจำห้อง ทำได้โดยผู้ดูแลระบบ · อาจารย์จัดการรายชื่อนิสิตในห้องที่ได้รับมอบหมายได้</p>`}${S.merr?`<div class="err">${esc(S.merr)}</div>`:""}</div>
+function roomListCard(rid){const tn=id=>(DB.users.find(u=>u.id==id)||{name:id}).name+" ("+id+")";
+ return`<div class="card"><b>ห้องเรียนทั้งหมด (${DB.rooms.length})</b><p class="sub">แตะชื่อห้องเพื่อจัดการ · ห้องที่ยังไม่มีเจ้าของ อาจารย์จะไม่เห็นห้องนั้น</p>${DB.rooms.map(x=>{const T=x.owner?[tn(x.owner)]:[];return`<div class="row" style="cursor:pointer;${x.id==rid?"background:var(--soft,#eef2ff);border-radius:10px;padding-left:8px":""}" onclick="S.rm='${x.id}';S.qr='';S.merr='';S.ren='';render()"><span>${rn(x)}<br><span class="sub">นิสิต ${x.st.length} คน · ${T.length?"เจ้าของ: "+esc(T.join(", ")):"⚠ ยังไม่มีเจ้าของ (ผู้ดูแลรับผิดชอบ)"}</span></span><span class="sub">${x.id==rid?"กำลังเลือก":"›"}</span></div>`}).join("")||'<p class="empty">ยังไม่มีห้อง</p>'}</div>`}
+function roomsView(){const r=curRoom(),rid=r&&r.id,w=qrWarn(r),ad=S.user.role=="admin",own=ownR(r);
+ return`<div class="card"><label style="margin-top:0">${ad?"ห้องเรียน (ทุกห้อง)":"ห้องเรียนของฉัน"}</label>${RMS().length?"":'<p class="sub">ยังไม่มีห้องเรียน — สร้างห้องด้านล่าง</p>'}<select id="rmsel" onchange="S.rm=this.value;S.qr='';S.merr='';S.ren='';render()">${RMS().map(x=>`<option value="${x.id}" ${x.id==rid?"selected":""}>${rn(x)} (${x.st.length})</option>`).join("")}</select>
+ ${`${r&&own?(S.ren==rid?`<div class="flex" style="margin-top:8px"><input id="rnm" value="${esc(r.name)}" maxlength="80" onkeydown="if(event.key=='Enter')renameRoom('${rid}')"><button class="sm" onclick="renameRoom('${rid}')">บันทึกชื่อ</button><button class="sm" onclick="S.ren='';S.merr='';render()">ยกเลิก</button></div>`:`<button class="sm" style="margin-top:8px" onclick="S.ren='${rid}';render()">✎ แก้ชื่อห้องนี้</button>`):""}
+ <label>สร้างห้องเรียนใหม่</label><div class="flex"><input id="nr" data-keep maxlength="80" placeholder="ชื่อห้องใหม่ เช่น วิทย์ ชีววิทยา ปี 1 ห้อง 1"><button class="sm" onclick="addRoom()">เพิ่มห้อง</button></div>${ad?'<p class="note">ห้องที่ผู้ดูแลสร้างยังไม่มีเจ้าของ — เลือกเจ้าของได้ที่การ์ด "เจ้าของห้อง"</p>':'<p class="note">ห้องที่คุณสร้างเป็นของคุณ อาจารย์คนอื่นมองไม่เห็น</p>'}`}${S.merr?`<div class="err">${esc(S.merr)}</div>`:""}</div>
   ${ad?roomListCard(rid):""}
-  ${r&&S.user.role=="admin"?assignCard(r):""}
+  ${r&&ad?ownerCard(r):""}
   ${r?`<div class="card"><b>QR ประจำห้อง</b><p class="sub">นิสิตสแกนแล้วเข้าหน้าเว็บนี้พร้อมรหัสห้อง ต้องล็อกอินก่อนเสมอ และเห็นเฉพาะข้อมูลของตนเอง · อาจารย์สแกนแล้วระบบกรองรายชื่อเฉพาะห้องนี้ · QR ไม่แทนการตรวจของอาจารย์</p>
  ${w?`<div class="warnb" style="margin:8px 0">⚠ ${esc(w)}</div>`:""}
- ${ad?`<label>URL เว็บไซต์ที่ใช้งานจริง (ว่าง = ใช้ URL ปัจจุบัน)</label><div class="flex"><input id="qb" data-keep inputmode="url" placeholder="https://example.ac.th/uniform-check.html" value="${esc(DB.cfg.base)}"><button class="sm" onclick="setBase()">บันทึก URL</button></div>`:""}
+ ${own?`<label>URL เว็บไซต์ของห้องนี้ (ว่าง = ใช้ค่ากลาง${DB.cfg.base?" "+esc(DB.cfg.base):" / URL ปัจจุบัน"})</label><div class="flex"><input id="rqb" data-keep inputmode="url" placeholder="https://uniformcheck.github.io/UNIFORMCHECK/" value="${esc(r.qr||"")}"><button class="sm" onclick="setRoomQr('${r.id}')">บันทึก</button></div>`:""}
+ ${ad?`<label>ค่ากลาง URL สำหรับ QR ทุกห้อง (ผู้ดูแล · ว่าง = URL ปัจจุบัน)</label><div class="flex"><input id="qb" data-keep inputmode="url" placeholder="https://example.ac.th/uniform-check.html" value="${esc(DB.cfg.base)}"><button class="sm" onclick="setBase()">บันทึก URL</button></div>`:""}
  <button class="sm" style="margin-top:10px" onclick="mkQR('${r.id}')">สร้าง QR ห้องนี้</button>${S.qr?`<div id="qr" style="margin:12px 0;display:inline-block;padding:10px;background:#fff;border-radius:10px"></div><p class="note" style="word-break:break-all">${esc(S.qr)}</p><button class="sm" onclick="cpTxt(S.qr)">คัดลอกลิงก์</button>`:""}</div>
  <div class="card"><b>นิสิตในห้อง (${r.st.length})</b>${r.st.map(s=>`<div class="row"><span>${esc(s[1])}<br><span class="sub">${esc(s[0])} · ตรวจ ${chk(s[0]).length} ครั้ง</span></span><div class="flex" style="flex-wrap:nowrap">${SRV?`<button class="sm" onclick="askReset('${esc(s[0])}')" title="รีเซ็ตรหัสผ่าน">🔑</button>`:""}<button class="sm dn" onclick="askDelStudent('${esc(s[0])}')">ลบ</button></div></div>`).join("")||'<p class="empty">ยังไม่มีนิสิต</p>'}
  <label>เพิ่มนิสิต (เข้าห้อง ${rn(r)})</label><input id="ni" data-keep inputmode="numeric" placeholder="รหัสนิสิต (ตัวเลข 5–12 หลัก)"><input id="nn" data-keep style="margin-top:8px" placeholder="ชื่อ-นามสกุล"><button class="btn" onclick="addStudent()">เพิ่มนิสิต</button>
  <label style="margin-top:16px">เพิ่มหลายคน: วางรายชื่อ บรรทัดละคน (รหัส ตามด้วยชื่อ)</label><textarea id="nb" data-keep rows="4" placeholder="6801004 สมศรี ดีงาม"></textarea><input type="file" style="margin-top:6px" accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv,.tsv,.txt,.docx,.pdf,text/*,application/*" onchange="loadFile(this)"><p class="note" style="margin:4px 0 0">เลือกไฟล์รายชื่อได้: Excel (.xlsx .xls) · .ods · .csv · .txt · Word (.docx) · PDF ที่มีข้อความ — ระบบหาคอลัมน์รหัสและชื่อให้อัตโนมัติ แล้วแสดงในช่องด้านบนให้ตรวจก่อนเพิ่ม</p>${S.imp?`<div class="${S.imp.ok?"note":"err"}" style="${S.imp.ok?"color:var(--ok);font-weight:600":""}">${S.imp.ok?"✓ ":""}${esc(S.imp.t)}</div>`:""}<button class="btn" onclick="addBulk()">เพิ่มทั้งหมด</button><p class="note">${SRV?"ระบบสุ่มรหัสผ่านเริ่มต้นให้นิสิตแต่ละคน และแสดงให้ดาวน์โหลดครั้งเดียวหลังกดเพิ่ม · นิสิตต้องตั้งรหัสใหม่เมื่อเข้าครั้งแรก":"โหมดต้นแบบ: รหัสผ่านเริ่มต้นของนิสิต = รหัสนิสิต (ไม่ปลอดภัยสำหรับใช้งานจริง)"}</p></div>
- ${ad?`<button class="btn dn" onclick="askDelRoom('${r.id}')">ลบห้องนี้</button>`:""}`:`<div class="card empty">${ad?"ยังไม่มีห้อง — สร้างห้องด้านบนก่อน":"ยังไม่มีห้องเรียนที่ได้รับมอบหมาย กรุณาติดต่อผู้ดูแลระบบ"}</div>`}`}
+ ${ad?`<button class="btn dn" onclick="askDelRoom('${r.id}')">ลบห้องนี้</button>`:own?(r.st.length?`<p class="note" style="text-align:center">ลบห้องได้เมื่อไม่มีนิสิตในห้องแล้ว (กันลบคะแนนโดยไม่ตั้งใจ) หรือให้ผู้ดูแลลบ</p>`:`<button class="btn dn" onclick="askDelRoom('${r.id}')">ลบห้องนี้</button>`):""}
+ ${S.user.role=="teacher"?`<div class="card"><b>สำรองข้อมูลห้องของฉัน</b><p class="sub">ไฟล์มีเฉพาะห้องของคุณ (รายชื่อ ผลการตรวจ ลา/ขาด ตัดรอบ คำร้อง) ไม่มีรหัสผ่าน · การกู้คืนทั้งระบบทำได้โดยผู้ดูแลเท่านั้น</p><button class="btn" onclick="backupMine()">สร้างไฟล์สำรองห้องของฉัน (JSON)</button></div>`:""}`:`<div class="card empty">${ad?"ยังไม่มีห้อง — สร้างห้องด้านบนก่อน":"ยังไม่มีห้องเรียน — สร้างห้องของคุณด้านบน"}</div>`}`}
 function guideView(){const ad=can("guide");
  return`<div class="warnb">เนื้อหาต้องกรอกโดยผู้ดูแลตามระเบียบการแต่งกายของมหาวิทยาลัยฉบับจริง ระบบไม่ได้สร้างข้อกำหนดขึ้นเอง</div>${S.merr?`<div class="err">${esc(S.merr)}</div>`:""}`+CAT.map((c,i)=>{const g=DB.guide[c];return`<div class="card"><b>${c}</b>${g.img?`<img src="${esc(g.img)}" alt="ตัวอย่าง ${c}" style="max-width:100%;border-radius:10px;margin-top:8px;display:block">`:""}
  ${ad?`<label>อ้างอิงระเบียบ (ข้อ/ฉบับ)</label><input value="${esc(g.ref)}" onchange="gSet(${i},'ref',this.value)"><label>คำอธิบาย</label><textarea rows="3" onchange="gSet(${i},'text',this.value)">${esc(g.text)}</textarea><label>ภาพตัวอย่าง (ไม่เกิน 300 KB)</label><input type="file" accept="image/*" onchange="gImg(${i},this)">${g.img?`<button class="sm dn" style="margin-top:8px" onclick="gSet(${i},'img','')">ลบรูป</button>`:""}`:`<p>${g.text?esc(g.text):'<span class="empty">ยังไม่ได้กรอก — รอผู้ดูแลระบบ</span>'}</p>${g.ref?`<p class="sub">อ้างอิง: ${esc(g.ref)}</p>`:""}`}</div>`}).join("")}
@@ -734,13 +758,13 @@ async function addTeacher(){if(!can("sys"))return deny();const i=($("ti").value|
  if(!/^[A-Za-z0-9_.-]{2,40}$/.test(i)){S.terr="รหัสผู้ใช้อาจารย์ใช้ได้เฉพาะ a-z A-Z 0-9 _ . - (2–40 ตัว)";return render()}if(!n){S.terr="กรุณากรอกชื่ออาจารย์";return render()}
  S.terr="";const r=await srv("uc_add_teacher",{p_id:i,p_name:n});if(r&&r.pw){S.clr=["ti","tn"];showCreds([[r.id,r.name,r.pw]],"บัญชีอาจารย์ใหม่ "+r.name+" — กำหนดห้องที่แท็บ \"ห้อง\"","teacher-"+r.id)}}
 function delTeacher(id){if(!can("sys"))return deny();const t=DB.users.find(u=>u.id==id);if(!t)return;
- ask("ลบบัญชีอาจารย์ "+t.name+" ("+id+")?\nผลการตรวจที่อาจารย์บันทึกไว้ยังอยู่ (ระบุชื่อผู้ตรวจ) · การกำหนดห้องของอาจารย์คนนี้จะถูกลบ · ย้อนกลับไม่ได้ (เพิ่มบัญชีใหม่ได้)",()=>srv("uc_del_teacher",{p_uid:id},"ลบบัญชีอาจารย์แล้ว"))}
+ const own=DB.rooms.filter(r=>r.owner==id);ask("ลบบัญชีอาจารย์ "+t.name+" ("+id+")?\nผลการตรวจที่อาจารย์บันทึกไว้ยังอยู่ (ระบุชื่อผู้ตรวจ)"+(own.length?"\n⚠ ห้องที่อาจารย์คนนี้เป็นเจ้าของ "+own.length+" ห้อง ("+own.map(r=>r.name).join(", ")+") จะไม่ถูกลบ แต่จะกลายเป็น \"ยังไม่มีเจ้าของ\" — กำหนดเจ้าของใหม่ได้ที่แท็บห้อง":"")+"\nย้อนกลับไม่ได้ (เพิ่มบัญชีใหม่ได้)",()=>srv("uc_del_teacher",{p_uid:id},"ลบบัญชีอาจารย์แล้ว"))}
 function fixDefault(){if(!can("sys"))return deny();ask("ตรวจหานิสิตที่รหัสผ่านยังเป็นรหัสนิสิต (เดาได้) แล้วสุ่มรหัสใหม่ให้?\nนิสิตกลุ่มนั้นจะใช้รหัสเดิมไม่ได้ทันที ต้องแจกรหัสใหม่ (ระบบแสดงให้ดาวน์โหลดครั้งเดียว) · อาจใช้เวลาหลายวินาที",async()=>{const r=await srv("uc_fix_default_pw",{});if(!r)return;if(r.creds&&r.creds.length)showCreds(r.creds,"รหัสผ่านใหม่ของนิสิต "+r.creds.length+" คน","student-new-pw");else toast("ไม่พบนิสิตที่ใช้รหัสนิสิตเป็นรหัสผ่าน")})}
 async function audSearch(){if(S.busy)return;S.busy=1;S.toast="กำลังค้นหา…";render();
  try{const r=await api("uc_audit",{p_q:($("aq")||{}).value||"",p_from:($("af")||{}).value||"",p_to:($("at")||{}).value||""});S.aud=r;S.busy=0;S.toast="";render()}catch(e){S.busy=0;S.toast="";toast(e.message)}}
-function teacherCard(){const T=DB.users.filter(u=>u.role=="teacher"),A=DB.assign||[],rnm=id=>(DB.rooms.find(r=>r.id==id)||{name:id}).name;
- return`<div class="card"><b>บัญชีอาจารย์ (${T.length})</b><p class="sub">เพิ่มบัญชีได้ที่นี่ ระบบสุ่มรหัสผ่านชั่วคราวให้ (แสดงครั้งเดียว) · กำหนดห้องที่แท็บ "ห้อง" → อาจารย์ประจำห้อง · อาจารย์ที่ยังไม่มีห้องจะไม่เห็นข้อมูลนิสิต</p>
- ${T.map(t=>{const rs=A.filter(a=>a.tid==t.id).map(a=>rnm(a.room));return`<div class="row"><span>${esc(t.name)} <span class="sub">(${esc(t.id)})</span>${t.mc?' <span class="tag t-wait">ยังไม่เปลี่ยนรหัส</span>':""}<br><span class="sub">${rs.length?"ห้อง: "+esc(rs.join(", ")):"⚠ ยังไม่ได้กำหนดห้อง"}</span></span><div class="flex" style="flex-wrap:nowrap"><button class="sm" title="รีเซ็ตรหัสผ่าน" onclick="askReset('${esc(t.id)}','${esc(t.name).replace(/'/g,"&#39;")}')">🔑</button><button class="sm dn" style="white-space:nowrap" onclick="delTeacher('${esc(t.id)}')">ลบ</button></div></div>`}).join("")||'<p class="empty">ยังไม่มีบัญชีอาจารย์</p>'}
+function teacherCard(){const T=DB.users.filter(u=>u.role=="teacher");
+ return`<div class="card"><b>บัญชีอาจารย์ (${T.length})</b><p class="sub">เพิ่มบัญชีได้ที่นี่ ระบบสุ่มรหัสผ่านชั่วคราวให้ (แสดงครั้งเดียว) · อาจารย์สร้างห้องของตนเองได้ · ผู้ดูแลโอน/กำหนดเจ้าของห้องที่แท็บ "ห้อง" → เจ้าของห้อง</p>
+ ${T.map(t=>{const rs=DB.rooms.filter(r=>r.owner==t.id).map(r=>r.name);return`<div class="row"><span>${esc(t.name)} <span class="sub">(${esc(t.id)})</span>${t.mc?' <span class="tag t-wait">ยังไม่เปลี่ยนรหัส</span>':""}<br><span class="sub">${rs.length?"เจ้าของห้อง: "+esc(rs.join(", ")):"ยังไม่มีห้อง"}</span></span><div class="flex" style="flex-wrap:nowrap"><button class="sm" title="รีเซ็ตรหัสผ่าน" onclick="askReset('${esc(t.id)}','${esc(t.name).replace(/'/g,"&#39;")}')">🔑</button><button class="sm dn" style="white-space:nowrap" onclick="delTeacher('${esc(t.id)}')">ลบ</button></div></div>`}).join("")||'<p class="empty">ยังไม่มีบัญชีอาจารย์</p>'}
  <label>เพิ่มบัญชีอาจารย์</label><input id="ti" data-keep autocomplete="off" placeholder="รหัสผู้ใช้ เช่น t02 หรือ somchai.k"><input id="tn" data-keep style="margin-top:8px" placeholder="ชื่อที่แสดง เช่น อ.สมชาย ใจดี">${S.terr?`<div class="err">${esc(S.terr)}</div>`:""}<button class="btn" onclick="addTeacher()">เพิ่มอาจารย์</button></div>
  <div class="card"><b>ความปลอดภัยรหัสผ่านนิสิต</b><p class="sub">นิสิตที่เพิ่มก่อนรุ่น v7 ใช้รหัสนิสิตเป็นรหัสผ่านเริ่มต้น (คนอื่นเดาได้) — กดเพื่อสุ่มรหัสใหม่เฉพาะคนที่ยังไม่ได้เปลี่ยน แล้วดาวน์โหลดรายชื่อไปแจก</p><button class="btn" onclick="fixDefault()">สุ่มรหัสใหม่ให้นิสิตที่ยังใช้รหัสนิสิตเป็นรหัสผ่าน</button></div>`}
 function audCard(){const r=S.aud,L=r?r.rows:DB.audit.slice(0,40);
@@ -778,7 +802,7 @@ function render(){
  /* เก็บค่าที่ผู้ใช้พิมพ์ค้างไว้ (ช่องที่มี data-keep) ไม่ให้หายเมื่อหน้าจอวาดใหม่ เช่น ตอนมีข้อความผิดพลาดหรือกล่องยืนยัน */
  const keep={};document.querySelectorAll("[data-keep]").forEach(x=>{if(x.id)keep[x.id]=x.value});(S.clr||[]).forEach(k=>{delete keep[k]});const clr=S.clr||[];S.clr=null;
  let h;
- if(!S.user)h=loginView();else{if(!TABS[S.user.role].some(t=>t[0]==S.tab))S.tab=TABS[S.user.role][0][0];const t=S.tab;h=head()+(noRoom()&&["check","dash","req"].includes(t)?'<div class="card empty">ยังไม่มีห้องที่รับผิดชอบ — เมื่อผู้ดูแลกำหนดห้องให้แล้ว รายชื่อนิสิตจะแสดงที่นี่ (กดออกแล้วเข้าใหม่ หรือรอระบบโหลดอัตโนมัติ 30 วินาที)</div>':S.user.role=="student"?(t=="guide"?guideView():meView()):({check:checkView,dash:dashView,req:reqView,rooms:roomsView,guide:guideView,sys:sysView}[t])())+nav()}
+ if(!S.user)h=loginView();else{if(!TABS[S.user.role].some(t=>t[0]==S.tab))S.tab=TABS[S.user.role][0][0];const t=S.tab;h=head()+(noRoom()&&["check","dash","req"].includes(t)?'<div class="card empty">ยังไม่มีห้องเรียน — กดแท็บ "ห้อง" เพื่อสร้างห้องและเพิ่มรายชื่อนิสิต (ห้องที่ผู้ดูแลโอนให้จะแสดงอัตโนมัติ)</div>':S.user.role=="student"?(t=="guide"?guideView():meView()):({check:checkView,dash:dashView,req:reqView,rooms:roomsView,guide:guideView,sys:sysView}[t])())+nav()}
  const w=$("app");w.className="wrap"+(S.user?" w":"");w.innerHTML=h+modals();
  Object.keys(keep).forEach(k=>{const x=$(k);if(x&&x.hasAttribute("data-keep"))x.value=keep[k]});
  const e=id&&!clr.includes(id)&&$(id);if(e&&v!==null){e.value=v;e.focus();try{if(ss!=null)e.setSelectionRange(ss,ss)}catch(x){}}
