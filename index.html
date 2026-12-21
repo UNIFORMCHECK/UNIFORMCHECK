@@ -489,7 +489,7 @@ async function loadFile(el){const f=el.files[0];if(!f)return;const ext=(f.name.s
 async function addBulk(){if(!can("rooms"))return deny();const r=curRoom();if(!r){S.merr="กรุณาเพิ่มห้องก่อน";return render()}
  const rows=[];let dup=0,bad=0;const seen=new Set();
  for(const ln of $("nb").value.split(/\r?\n/)){if(!ln.trim())continue;const m=ln.trim().replace(/^"|"$/g,"").match(/^(\d{5,12})["\s,;\t]+(.+)$/);if(!m){bad++;continue}
-  if(seen.has(m[1])||DB.users.some(u=>u.id==m[1])){dup++;continue}seen.add(m[1]);rows.push([m[1],m[2].replace(/["]/g,"").replace(/[,;\t]+/g," ").replace(/\s+/g," ").trim()])}
+  if(seen.has(m[1])||(!SRV&&DB.users.some(u=>u.id==m[1]))){dup++;continue}seen.add(m[1]);rows.push([m[1],m[2].replace(/["]/g,"").replace(/[,;\t]+/g," ").replace(/\s+/g," ").trim()])}
  if(SRV){if(!rows.length){S.merr="เพิ่มไม่ได้ "+(dup+bad)+" รายการ";return render()}return srvAdd(r,rows,["nb"],dup,bad)}
  for(const x of rows)x.push(await hh(x[0]));
  let ok=0;for(const x of rows){if(DB.users.some(u=>u.id==x[0])){dup++;continue}r.st.push([x[0],x[1]]);DB.users.push({id:x[0],name:x[1],role:"student",ph:x[2]});ok++}
