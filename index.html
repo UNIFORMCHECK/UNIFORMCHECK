@@ -772,12 +772,14 @@ function absBar(id){const dk=S.evalDate,a=absOn(id,dk),lt=lateOn(id,dk),ck=chkRo
  <button class="sm ${lt?"on":""}" style="padding:6px 12px" onclick="setAbs('${id}','${lt?"":"late"}')" title="มาสาย = ยังตรวจชุดและคิดคะแนนตามปกติ">${lt?"✓ มาสาย (แตะเพื่อยกเลิก)":"⏰ มาสาย"}</button>${ck?'<span class="sub">มีคะแนนตรวจวันนี้แล้ว</span>':""}${cl?'<span class="sub">ตัดรอบแล้ว — แก้ได้เฉพาะสถานะ</span>':""}</div>`}
 function setAbs(id,kind){if(!can("score"))return deny();const dk=S.evalDate,[sid0,rm0]=PK(id),room=rm0||roomOfS(sid0);if(dk>todayKey())return toast("ยังไม่ถึงวันที่ "+fdate(dk));
  const msg=kind?nm(id)+" · "+AK[kind]+" ("+sdate(dk)+")":"ยกเลิกสถานะลา/ขาด/มาสายของ "+nm(id);
- /* v9.2 (Peter ขอแบบเดิม): ลา/ขาด/มาสาย/ยกเลิก → บันทึกทันที (ไม่มีหน้ายืนยัน) แล้วปิดฟอร์ม */
- const fin=()=>{S.open="";S.dr=null};
+ /* เก็บลำดับรายชื่อก่อนเปลี่ยนสถานะ เพราะคนปัจจุบันจะหายจากตัวกรองบางแบบหลังบันทึก */
+ const order=stuList().map(x=>x.k);if(!order.includes(id))order.push(id);
+ /* เมื่อลาป่วย/ลากิจ/ขาด ให้บันทึกสถานะแล้วข้ามไปคนถัดไปทันที · ไม่ข้ามเมื่อยกเลิกหรือเลือกมาสาย */
+ const advance=()=>{const nxt=kind&&kind!=="late"?nextOf(id,order):"";openNext(nxt);toast(msg+(kind&&kind!=="late"&&!nxt?" · ครบทุกคนในรายการแล้ว":""))};
  const apply=(rid,at)=>{DB.absences=(DB.absences||[]).filter(a=>!(a.sid==sid0&&a.day==dk&&croom(a)==room));if(kind)DB.absences.push({id:rid||uid(),sid:sid0,room,day:dk,kind,by:S.user.name,at:at||now()})};
  /* บันทึกทันทีโดยไม่โหลดข้อมูลทั้งหมดใหม่ (เร็วขึ้น) · ข้อมูลอื่นจะอัปเดตเองในรอบดึงข้อมูลอัตโนมัติ */
- if(SRV){if(S.busy)return;S.busy=1;S.toast="กำลังบันทึก…";render();return api("uc_set_absence",{p_sid:sid0,p_room:room,p_day:dk,p_kind:kind}).then(r=>{apply(r&&r.id,r&&r.at);S.busy=0;fin();toast(msg)}).catch(e=>{S.busy=0;S.toast="";toast(e.message||"บันทึกสถานะไม่สำเร็จ")})}
- apply();log(kind?"บันทึก"+AK[kind]:"ยกเลิกสถานะลา/ขาด/มาสาย",sid0+" วันที่ "+dk);save();fin();toast(msg)}
+ if(SRV){if(S.busy)return;S.busy=1;S.toast="กำลังบันทึก…";render();return api("uc_set_absence",{p_sid:sid0,p_room:room,p_day:dk,p_kind:kind}).then(r=>{apply(r&&r.id,r&&r.at);S.busy=0;advance()}).catch(e=>{S.busy=0;S.toast="";toast(e.message||"บันทึกสถานะไม่สำเร็จ")})}
+ apply();log(kind?"บันทึก"+AK[kind]:"ยกเลิกสถานะลา/ขาด/มาสาย",sid0+" วันที่ "+dk);save();advance()}
 function checkView(){const dk0=S.evalDate,L=stuList(),dn=L.filter(s=>doneToday(s.k)).length,p2=P2(),cr=S.room!="all"&&DB.rooms.find(r=>r.id==S.room);
  return dayBar()+`<div class="card"><div class="flex"><select onchange="S.room=this.value;S.open='';S.dr=null;render()"><option value="all">ทุกห้อง</option>${RMS().map(r=>`<option value="${r.id}" ${S.room==r.id?"selected":""}>${rn(r)}</option>`).join("")}</select><select onchange="S.f=this.value;S.open='';S.dr=null;render()">${[["all","ทั้งหมด"],["done","ตรวจแล้ว (วันที่เลือก)"],["todo","ยังไม่ได้ตรวจ (วันที่เลือก)"],["imp","ควรปรับปรุง <80 (วันที่เลือก)"],["abs","ลา/ขาด (วันที่เลือก)"],["late","มาสาย (วันที่เลือก)"]].map(o=>`<option value="${o[0]}" ${S.f==o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></div><input id="q" style="margin-top:8px" placeholder="ค้นหาชื่อหรือรหัสนิสิต" value="${esc(S.q)}" oninput="S.q=this.value;render()"></div>
  ${can("score")?`<div class="seg" style="margin:0 0 12px">${[["simple","แบบง่าย"],["p2","แบบละเอียด"]].map(m=>`<button class="${S.mode==m[0]?"on":""}" onclick="setMode('${m[0]}')">${m[1]}</button>`).join("")}</div>`:""}
