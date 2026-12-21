@@ -182,9 +182,9 @@ const chkRound=(k,dk)=>{const[id,rm]=PK(k),t=roundStart(dk,rm||roomOfS(id));retu
 const roundLast=(id,dk)=>{const l=chkRound(id,dk);return l[l.length-1]};
 /* ลา/ขาด รายวัน (ไม่คิดคะแนน ไม่นับเป็น "ยังไม่ได้ตรวจ") */
 const ABS={sick:"ลาป่วย",personal:"ลากิจ",absent:"ขาด"};
-const absOn=(k,dk)=>{const[id,rm]=PK(k);return(DB.absences||[]).find(a=>a.sid==id&&a.day==dk&&a.kind!="late"&&(!rm||croom(a)==rm))};
+const absOn=(k,dk)=>{const[id,rm]=PK(k);return(DB.absences||[]).find(a=>a.sid==id&&a.day==dk&&a.kind!=="late"&&(!rm||croom(a)==rm)&&absenceAfterRoundReset(a))};
 /* v7.1 มาสาย: มาเรียน (ตรวจชุดและคิดคะแนนตามปกติ) แต่บันทึกว่ามาสาย · ไม่นับเป็นลา/ขาด */
-const lateOn=(k,dk)=>{const[id,rm]=PK(k);return(DB.absences||[]).find(a=>a.sid==id&&a.day==dk&&a.kind=="late"&&(!rm||croom(a)==rm))};
+const lateOn=(k,dk)=>{const[id,rm]=PK(k);return(DB.absences||[]).find(a=>a.sid==id&&a.day==dk&&a.kind=="late"&&(!rm||croom(a)==rm)&&absenceAfterRoundReset(a))};
 const AK={sick:"ลาป่วย",personal:"ลากิจ",absent:"ขาด",late:"มาสาย"};
 const stTag=id=>(lateOn(id,S.evalDate)?'<span class="tag t-late">มาสาย</span> ':"")+stTag0(id);
 const stTag0=id=>{const x=roundLast(id,S.evalDate),a=!x&&absOn(id,S.evalDate);return a?`<span class="tag t-abs">${ABS[a.kind]}</span>`:!x?'<span class="tag t-wait">รอตรวจ</span>':x.score>=80?'<span class="tag t-ok">ตรวจแล้ว · เรียบร้อย</span>':'<span class="tag t-bad">ตรวจแล้ว · ควรปรับปรุง</span>'};
