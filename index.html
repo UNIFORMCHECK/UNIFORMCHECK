@@ -136,7 +136,7 @@ if(S.hr)S.role="student";
 S.mode=(()=>{try{return localStorage.getItem("uc_mode")=="p2"?"p2":"simple"}catch(e){return"simple"}})();
 const P2=()=>S.mode=="p2";
 function setMode(m){S.mode=m=="p2"?"p2":"simple";try{localStorage.setItem("uc_mode",S.mode)}catch(e){}S.dr=null;S.rev=0;S.open="";render()}
-const chk=id=>DB.checks.filter(c=>c.sid==id).sort((a,b)=>a.at<b.at?-1:1);
+const chk=id=>DB.checks.filter(c=>c.sid==id&&(S.room=="all"||!c.room_id||c.room_id==S.room)).sort((a,b)=>a.at<b.at?-1:1);
 /* ห้องที่อาจารย์เห็น (v8 เจ้าของห้อง): ห้องที่ owner = ตนเอง (ก่อนรัน migrate() นับห้องจากตาราง assign เดิมด้วย) · เซิร์ฟเวอร์กรองและบังคับซ้ำทุกคำสั่ง */
 const myRoomIds=()=>!S.user||S.user.role!="teacher"?null:DB.rooms.filter(r=>r.owner==S.user.id||(!DB.mig&&(DB.assign||[]).some(a=>a.tid==S.user.id&&a.room==r.id))).map(r=>r.id);
 /* จัดการห้องนี้ได้ไหม (แก้ชื่อ/QR/ลบ): ผู้ดูแล = ทุกห้อง · อาจารย์ = ห้องของตน */
@@ -172,9 +172,9 @@ const chkRound=(id,dk)=>{const t=roundStart(dk,roomOfS(id));return chkOn(id,dk).
 const roundLast=(id,dk)=>{const l=chkRound(id,dk);return l[l.length-1]};
 /* ลา/ขาด รายวัน (ไม่คิดคะแนน ไม่นับเป็น "ยังไม่ได้ตรวจ") */
 const ABS={sick:"ลาป่วย",personal:"ลากิจ",absent:"ขาด"};
-const absOn=(id,dk)=>(DB.absences||[]).find(a=>a.sid==id&&a.day==dk&&a.kind!="late");
+const absOn=(id,dk,roomId)=>(DB.absences||[]).find(a=>a.sid==id&&a.day==dk&&a.kind!="late"&&(!roomId||roomId=="all"||!a.room_id||a.room_id==roomId));
 /* v7.1 มาสาย: มาเรียน (ตรวจชุดและคิดคะแนนตามปกติ) แต่บันทึกว่ามาสาย · ไม่นับเป็นลา/ขาด */
-const lateOn=(id,dk)=>(DB.absences||[]).find(a=>a.sid==id&&a.day==dk&&a.kind=="late");
+const lateOn=(id,dk,roomId)=>(DB.absences||[]).find(a=>a.sid==id&&a.day==dk&&a.kind=="late"&&(!roomId||roomId=="all"||!a.room_id||a.room_id==roomId));
 const AK={sick:"ลาป่วย",personal:"ลากิจ",absent:"ขาด",late:"มาสาย"};
 const stTag=id=>(lateOn(id,S.evalDate)?'<span class="tag t-late">มาสาย</span> ':"")+stTag0(id);
 const stTag0=id=>{const x=roundLast(id,S.evalDate),a=!x&&absOn(id,S.evalDate);return a?`<span class="tag t-abs">${ABS[a.kind]}</span>`:!x?'<span class="tag t-wait">รอตรวจ</span>':x.score>=80?'<span class="tag t-ok">ตรวจแล้ว · เรียบร้อย</span>':'<span class="tag t-bad">ตรวจแล้ว · ควรปรับปรุง</span>'};
@@ -239,10 +239,10 @@ async function srvLogin(u,p){if(S.busy)return;S.busy=1;S.err="";
   await sync();S.tab=TABS[S.user.role][0][0];S.room="all";S.rm="";S.q="";S.f="all";S.per="all";S.evalDate=S.sumDate=todayKey();S.sumMode="day";S.loadDays=60;S.merr="";S.sm=null;applyHr();if(r.user.must_change)S.pw={force:1};S.busy=0;render()}
  catch(e){S.busy=0;er(e.message)}}
 async function srvLogout(){const t=TOK;srvDrop();S.clr=["u"];render();if(t)try{await api("uc_logout",{p_token:t},true)}catch(e){}}
-async function srvSaveNew(d){const day=d.day||S.evalDate,r=await srv("uc_save_check",{p_sid:d.sid,p_st:d.st,p_notes:d.notes,p_memo:d.memo||"",p_day:day});if(!r){S.rev=0;return render()}
+async function srvSaveNew(d){const day=d.day||S.evalDate,room=d.room_id||(S.room!="all"?S.room:roomOfS(d.sid)),r=await srv("uc_save_check",{p_sid:d.sid,p_room:room,p_st:d.st,p_notes:d.notes,p_memo:d.memo||"",p_day:day});if(!r){S.rev=0;return render()}
   S.dr=null;S.rev=0;S.open="";undoToast(r.id,nm(d.sid)+" ("+sdate(r.day||day)+") = "+r.score)}
 async function srvUndo(cid){const c=DB.checks.find(x=>x.id==cid);const r=await srv("uc_undo_check",{p_cid:cid});if(!r||!c)return;
- S.open=c.sid;S.dr=can("score")?{...newDr(c.sid),st:c.st.slice(),notes:c.notes.slice(),memo:c.memo||""}:null;toast("เลิกทำแล้ว — แก้ไขฟอร์มแล้วบันทึกใหม่ได้")}
+ S.open=c.sid;S.dr=can("score")?{...newDr(c.sid,c.room_id),st:c.st.slice(),notes:c.notes.slice(),memo:c.memo||""}:null;toast("เลิกทำแล้ว — แก้ไขฟอร์มแล้วบันทึกใหม่ได้")}
 async function srvAdd(room,list,clr,d0,b0){d0=d0||0;b0=b0||0;const r=await srv("uc_add_students",{p_room:room.id,p_list:list});if(!r)return;
  const nf=(r.fail!=null?r.fail:(r.dup||0)+(r.bad||0))+d0+b0;if(!r.ok){S.merr="เพิ่มไม่ได้"+(nf>1?" ("+nf+" รายการ)":"");return render()}
  S.merr=nf?"เพิ่ม "+r.ok+" คน · เพิ่มไม่ได้ "+nf+" รายการ":"";S.imp=null;S.clr=clr;
@@ -344,12 +344,12 @@ async function needAll(){if(!SRV||!S.loadDays)return;S.loadDays=0;S.toast="ก�
 const ensureDay=v=>{if(loadedFrom()&&v<loadedFrom())needAll()};
 function setDay(v){if(!DKR.test(v||""))return;ensureDay(v);S.evalDate=v;S.open="";S.dr=null;S.rev=0;render()}
 function goDay(n){const v=addDay(S.evalDate,n);if(n>0&&v>todayKey())return;setDay(v)}
-const newDr=id=>({sid:id,cid:null,day:S.evalDate,st:Array(5).fill("ok"),notes:["","","","",""],memo:"",simple:!P2(),reason:"",err:""});
+const newDr=(id,roomId)=>({sid:id,room_id:roomId||(S.room!="all"?S.room:roomOfS(id)),cid:null,day:S.evalDate,st:Array(5).fill("ok"),notes:["","","","",""],memo:"",simple:!P2(),reason:"",err:""});
 /* แบบง่าย: แตะหมวดเพื่อสลับ ถูกต้อง ↔ ไม่ถูกต้อง */
 function tg(i){const d=S.dr;if(!d)return;d.st[i]=d.st[i]=="ok"?"bad":"ok";d.err="";render()}
-function startDraft(id){if(!can("score"))return deny();const lk=lockMsg(id);if(lk)return toast(lk);S.rev=0;S.dr=newDr(id);render()}
+function startDraft(id,roomId){if(!can("score"))return deny();const lk=lockMsg(id);if(lk)return toast(lk);S.rev=0;S.dr=newDr(id,roomId);render()}
 /* แตะชื่อ = เปิดฟอร์มตรวจทันที (เดิมต้องกด "ตรวจครั้งใหม่" อีกครั้ง) */
-function openSt(id){if(S.open==id){S.open="";S.dr=null;S.rev=0;return render()}S.open=id;S.rev=0;S.dr=can("score")&&!P2()&&!lockMsg(id)?newDr(id):null;render();const e=document.querySelector('[data-sid="'+id+'"]');if(e&&e.scrollIntoView)e.scrollIntoView({block:"start",behavior:"smooth"})}
+function openSt(id,roomId){if(S.open==id){S.open="";S.dr=null;S.rev=0;return render()}S.open=id;S.rev=0;S.dr=can("score")&&!P2()&&!lockMsg(id)?newDr(id,roomId):null;render();const e=document.querySelector('[data-sid="'+id+'"]');if(e&&e.scrollIntoView)e.scrollIntoView({block:"start",behavior:"smooth"})}
 function editDraft(cid){if(!can("score"))return deny();const c=DB.checks.find(x=>x.id==cid);if(!c)return toast("ไม่พบผลการตรวจนี้");S.rev=0;S.dr={sid:c.sid,cid,st:c.st.slice(),notes:c.notes.slice(),reason:"",err:""};render()}
 function setSt(i,v){if(!S.dr||!VS.includes(v))return;S.dr.st[i]=v;if(v!="bad"&&NOTE_PRESET[i].includes(S.dr.notes[i]))S.dr.notes[i]="";render()}
 /* ทุกหมวด = ถูกต้อง ในแตะเดียว (ใช้กับฟอร์มที่เปิดอยู่) */
@@ -408,7 +408,7 @@ function reopenDay(id){if(!can("day"))return deny();const x=(DB.closures||[]).fi
 function undoToast(cid,t){S.undo=cid;S.toast="บันทึก "+t;render();clearTimeout(tT);tT=setTimeout(()=>{S.toast="";S.undo=null;render()},6000)}
 function undoSave(){const cid=S.undo;S.undo=null;clearTimeout(tT);if(SRV)return srvUndo(cid);const c=DB.checks.find(x=>x.id==cid);
  if(!c||c.edits.length||DB.reqs.some(r=>r.cid==cid)){S.toast="";return toast("เลิกทำไม่ได้แล้ว")}
- DB.checks=DB.checks.filter(x=>x.id!=cid);DB.notifs=DB.notifs.filter(n=>n.id!=c._n);log("เลิกทำการบันทึก",nm(c.sid)+" ครั้งที่ "+c.seq);save();S.open=c.sid;S.dr=can("score")?{...newDr(c.sid),st:c.st.slice(),notes:c.notes.slice(),memo:c.memo||""}:null;S.toast="";toast("เลิกทำแล้ว — แก้ไขฟอร์มแล้วบันทึกใหม่ได้")}
+ DB.checks=DB.checks.filter(x=>x.id!=cid);DB.notifs=DB.notifs.filter(n=>n.id!=c._n);log("เลิกทำการบันทึก",nm(c.sid)+" ครั้งที่ "+c.seq);save();S.open=c.sid;S.dr=can("score")?{...newDr(c.sid,c.room_id),st:c.st.slice(),notes:c.notes.slice(),memo:c.memo||""}:null;S.toast="";toast("เลิกทำแล้ว — แก้ไขฟอร์มแล้วบันทึกใหม่ได้")}
 /* ---------- ห้อง/นิสิต ---------- */
 const curRoom=()=>RMS().find(x=>x.id==S.rm)||RMS()[0];
 const nkey=s=>String(s).trim().replace(/\s+/g," ").toLowerCase();
@@ -416,8 +416,9 @@ async function addRoom(){if(!can("roomAdmin")||S.user.role!="teacher")return den
 async function addStudent(){if(!can("rooms"))return deny();const r=curRoom();if(!r){S.merr="กรุณาเพิ่มห้องก่อน";return render()}const i=$("ni").value.trim(),n=$("nn").value.trim().replace(/\s+/g," ");
  if(!/^\d{5,12}$/.test(i)){S.merr="รหัสนิสิตต้องเป็นตัวเลข 5–12 หลัก";return render()}if(!n){S.merr="กรุณากรอกชื่อ-นามสกุล";return render()}
  if(SRV)return srvAdd(r,[[i,n]],["ni","nn"]);
- const ph=await hh(i);/* ตรวจซ้ำหลัง await เพื่อกันกดปุ่มซ้ำแล้วได้ข้อมูลซ้ำ */
- if(DB.users.some(u=>u.id==i)){S.merr="เพิ่มไม่ได้";return render()}
+ /* ตรวจซ้ำหลัง await เพื่อกันกดปุ่มซ้ำแล้วได้ข้อมูลซ้ำ */
+ const existing=DB.users.find(u=>u.id==i);if(existing){if(existing.role!="student"||r.st.some(s=>s[0]==i)){S.merr="บัญชีนี้อยู่ในห้องแล้วหรือไม่ใช่บัญชีนิสิต";return render()}r.st.push([i,existing.name]);S.merr="เพิ่มบัญชีเดิมเข้าห้องนี้แล้ว โดยไม่ย้ายออกจากห้องอื่น";S.clr=["ni","nn"];log("เพิ่มบัญชีเดิมเข้าห้อง",i+" → "+r.name);save();toast("เพิ่มบัญชีเดิมเข้าห้องแล้ว");return}
+ const ph=await hh(i);if(DB.users.some(u=>u.id==i)){S.merr="เพิ่มไม่ได้";return render()}
  r.st.push([i,n]);DB.users.push({id:i,name:n,role:"student",ph});S.merr="";S.clr=["ni","nn"];log("เพิ่มนิสิต",i+" "+n+" → "+r.name);save();toast("เพิ่ม "+n+" แล้ว (รหัสผ่านเริ่มต้น = รหัสนิสิต)")}
 /* ---------- นำเข้ารายชื่อจากไฟล์ ----------
    รองรับ: Excel .xlsx .xlsm .xlsb .xls · LibreOffice .ods · .csv .tsv .txt (UTF-8 / UTF-16 / ภาษาไทย Windows-874/TIS-620)
@@ -489,10 +490,10 @@ async function loadFile(el){const f=el.files[0];if(!f)return;const ext=(f.name.s
 async function addBulk(){if(!can("rooms"))return deny();const r=curRoom();if(!r){S.merr="กรุณาเพิ่มห้องก่อน";return render()}
  const rows=[];let dup=0,bad=0;const seen=new Set();
  for(const ln of $("nb").value.split(/\r?\n/)){if(!ln.trim())continue;const m=ln.trim().replace(/^"|"$/g,"").match(/^(\d{5,12})["\s,;\t]+(.+)$/);if(!m){bad++;continue}
-  if(seen.has(m[1])||(!SRV&&DB.users.some(u=>u.id==m[1]))){dup++;continue}seen.add(m[1]);rows.push([m[1],m[2].replace(/["]/g,"").replace(/[,;\t]+/g," ").replace(/\s+/g," ").trim()])}
+  if(seen.has(m[1])){dup++;continue}seen.add(m[1]);rows.push([m[1],m[2].replace(/["]/g,"").replace(/[,;\t]+/g," ").replace(/\s+/g," ").trim()])}
  if(SRV){if(!rows.length){S.merr="เพิ่มไม่ได้ "+(dup+bad)+" รายการ";return render()}return srvAdd(r,rows,["nb"],dup,bad)}
- for(const x of rows)x.push(await hh(x[0]));
- let ok=0;for(const x of rows){if(DB.users.some(u=>u.id==x[0])){dup++;continue}r.st.push([x[0],x[1]]);DB.users.push({id:x[0],name:x[1],role:"student",ph:x[2]});ok++}
+ for(const x of rows)if(!DB.users.some(u=>u.id==x[0]))x.push(await hh(x[0]));
+ let ok=0;for(const x of rows){const existing=DB.users.find(u=>u.id==x[0]);if(existing){if(existing.role!="student"||r.st.some(s=>s[0]==x[0])){dup++;continue}r.st.push([x[0],existing.name]);ok++;continue}r.st.push([x[0],x[1]]);DB.users.push({id:x[0],name:x[1],role:"student",ph:x[2]});ok++}
  if(!ok){S.merr="ไม่มีรายชื่อที่เพิ่มได้ (ซ้ำ "+dup+" · อ่านไม่ได้ "+bad+")";return render()}
  S.imp=null;S.merr=dup||bad?"เพิ่ม "+ok+" คน · ข้าม: ซ้ำ "+dup+" · อ่านไม่ได้ "+bad:"";S.clr=["nb"];log("เพิ่มนิสิตหลายคน",r.name+" "+ok+" คน");save();toast("เพิ่มนิสิต "+ok+" คน")}
 /* ลบนิสิต = ลบทุกข้อมูลที่อ้างถึง: รายชื่อในห้อง บัญชีผู้ใช้ ผลการตรวจ (รวมประวัติแก้ไขที่อยู่ในผลการตรวจ) คำร้อง และการแจ้งเตือน
@@ -504,9 +505,9 @@ function purge(ids){const X=new Set(ids),C=new Set(DB.checks.filter(c=>X.has(c.s
  DB.rooms.forEach(r=>r.st=r.st.filter(s=>!X.has(s[0])));DB.users=DB.users.filter(u=>!(X.has(u.id)&&u.role=="student"));
  DB.checks=DB.checks.filter(c=>!C.has(c.id));DB.reqs=DB.reqs.filter(r=>!X.has(r.sid)&&!C.has(r.cid));DB.notifs=DB.notifs.filter(n=>!X.has(n.sid));DB.absences=(DB.absences||[]).filter(a=>!X.has(a.sid));
  if(X.has(S.rep))S.rep="";if(X.has(S.open))S.open="";if(S.dr&&X.has(S.dr.sid)){S.dr=null;S.rev=0}}
-function askDelStudent(id){if(!can("rooms"))return deny();if(!allS().some(s=>s.id==id))return toast("ไม่พบนิสิต");
- ask("ลบนิสิต "+nm(id)+" ("+id+")?\nข้อมูลที่จะถูกลบด้วย: "+impTx(impact([id]))+"\nย้อนกลับไม่ได้ (ยกเว้นกู้คืนจากไฟล์สำรอง)",()=>delStudent(id))}
-function delStudent(id){if(!can("rooms"))return deny();if(SRV)return srv("uc_del_student",{p_sid:id},"ลบนิสิตและข้อมูลที่เกี่ยวข้องแล้ว").then(()=>{if(S.rep==id)S.rep="";if(S.open==id)S.open=""});const n=nm(id),x=impact([id]);purge([id]);log("ลบนิสิต",id+" "+n+" · "+impTx(x));save();toast("ลบนิสิตและข้อมูลที่เกี่ยวข้องแล้ว")}
+function askDelStudent(id,roomId){if(!can("rooms"))return deny();if(!RMS().some(r=>r.id==roomId&&r.st.some(s=>s[0]==id)))return toast("ไม่พบนิสิตในห้องนี้");
+ ask("ถอดนิสิต "+nm(id)+" ("+id+") ออกจากห้องนี้?\nข้อมูลผลตรวจและคำร้องของห้องนี้จะถูกลบ แต่บัญชีและห้องอื่นยังคงอยู่",()=>delStudent(id,roomId))}
+function delStudent(id,roomId){if(!can("rooms"))return deny();if(SRV)return srv("uc_del_student",{p_sid:id,p_room:roomId},"ถอดนิสิตออกจากห้องแล้ว").then(()=>{if(S.rep==id)S.rep="";if(S.open==id)S.open=""});const r=DB.rooms.find(r=>r.id==roomId);if(r)r.st=r.st.filter(s=>s[0]!=id);log("ถอดนิสิตออกจากห้อง",id+" "+nm(id)+" · "+(r?r.name:roomId));save();toast("ถอดนิสิตออกจากห้องแล้ว") }
 function askDelRoom(id){if(!can("roomAdmin"))return deny();const r=DB.rooms.find(x=>x.id==id);if(!r||!ownR(r))return toast("ไม่พบห้อง หรือคุณไม่มีสิทธิ์ในห้องนี้");if(S.user.role!="admin"&&r.st.length)return toast("ลบห้องได้เมื่อไม่มีนิสิตในห้องแล้ว");
  ask("ลบห้อง “"+r.name+"”?\nนิสิต "+r.st.length+" คน และข้อมูลที่จะถูกลบด้วย: "+impTx(impact(r.st.map(s=>s[0])))+"\nย้อนกลับไม่ได้ (ยกเว้นกู้คืนจากไฟล์สำรอง)",()=>delRoom(id))}
 function delRoom(id){if(!can("roomAdmin"))return deny();if(SRV)return srv("uc_del_room",{p_room:id},"ลบห้องและข้อมูลที่เกี่ยวข้องแล้ว").then(r=>{if(r){if(S.room==id)S.room="all";S.rm="";S.qr=""}});const r=DB.rooms.find(x=>x.id==id);if(!r)return;const ids=r.st.map(s=>s[0]),x=impact(ids);
@@ -669,13 +670,13 @@ function resetRound(){if(!can("day"))return deny();const dk=S.evalDate,room=S.ro
  ask("รีเซ็ตสถานะเป็น \"รอตรวจ\" · "+rnm+" · วันที่ "+fdate(dk)+"?\nทุกคนจะกลับเป็นรอตรวจ เพื่อเริ่มตรวจรอบใหม่ในวันเดียวกัน\nคะแนนที่บันทึกแล้วไม่หาย · คะแนนของวันใช้ผลครั้งล่าสุด",async()=>{
   if(SRV){const r=await srv("uc_reset_round",{p_day:dk,p_room:room});if(!r)return;S.open="";S.dr=null;S.f="all";return toast("รีเซ็ตแล้ว — ทุกคนกลับเป็นรอตรวจ")}
   const my=myRoomIds(),t0=now();(room=="all"&&my?my:[room]).forEach(rm=>DB.resets.push({id:uid(),day:dk,room:rm,by:S.user.name,at:t0}));log("รีเซ็ตสถานะเป็นรอตรวจ (เริ่มรอบใหม่)",dk+" · "+rnm);save();S.open="";S.dr=null;S.f="all";toast("รีเซ็ตแล้ว — ทุกคนกลับเป็นรอตรวจ")})}
-function absBar(id){const dk=S.evalDate,a=absOn(id,dk),lt=lateOn(id,dk),ck=chkOn(id,dk).length;
- return`<div class="flex" style="margin:0 0 10px;gap:6px">${ck?"":`<span class="sub">ไม่ได้มาตรวจ:</span>${Object.keys(ABS).map(k=>`<button class="sm ${a&&a.kind==k?"on":""}" style="padding:6px 12px" onclick="setAbs('${id}','${k}')">${ABS[k]}</button>`).join("")}${a?`<button class="sm" style="padding:6px 12px;background:none" onclick="setAbs('${id}','')">ยกเลิก</button>`:""}`}
- <button class="sm ${lt?"on":""}" style="padding:6px 12px" onclick="setAbs('${id}','${lt?"":"late"}')" title="มาสาย = ยังตรวจชุดและคิดคะแนนตามปกติ">${lt?"✓ มาสาย (แตะเพื่อยกเลิก)":"⏰ มาสาย"}</button></div>`}
-function setAbs(id,kind){if(!can("score"))return deny();const dk=S.evalDate,lk=lockMsg(id);if(lk)return toast(lk);
+function absBar(id,roomId){const dk=S.evalDate,a=absOn(id,dk,roomId),lt=lateOn(id,dk,roomId),ck=chkOn(id,dk).length;
+ return`<div class="flex" style="margin:0 0 10px;gap:6px">${ck?"":`<span class="sub">ไม่ได้มาตรวจ:</span>${Object.keys(ABS).map(k=>`<button class="sm ${a&&a.kind==k?"on":""}" style="padding:6px 12px" onclick="setAbs('${id}','${k}','${roomId||S.room}')">${ABS[k]}</button>`).join("")}${a?`<button class="sm" style="padding:6px 12px;background:none" onclick="setAbs('${id}','','${roomId||S.room}')">ยกเลิก</button>`:""}`}
+ <button class="sm ${lt?"on":""}" style="padding:6px 12px" onclick="setAbs('${id}','${lt?"":"late"}','${roomId||S.room}')" title="มาสาย = ยังตรวจชุดและคิดคะแนนตามปกติ">${lt?"✓ มาสาย (แตะเพื่อยกเลิก)":"⏰ มาสาย"}</button></div>`}
+function setAbs(id,kind,roomId){if(!can("score"))return deny();roomId=roomId||(S.room!="all"?S.room:roomOfS(id));const dk=S.evalDate,lk=lockMsg(id);if(lk)return toast(lk);
  if(kind&&kind!="late"&&chkOn(id,dk).length)return toast("มีผลการตรวจของวันนี้แล้ว จึงบันทึกเป็นลา/ขาดไม่ได้ (บันทึก \"มาสาย\" ได้)");
  const msg=kind?nm(id)+" · "+AK[kind]+" ("+sdate(dk)+")":"ยกเลิกสถานะลา/ขาด/มาสายของ "+nm(id);
- if(SRV)return srv("uc_set_absence",{p_sid:id,p_day:dk,p_kind:kind},msg).then(r=>{if(r){S.open="";S.dr=null;render()}});
+ if(SRV)return srv("uc_set_absence",{p_sid:id,p_room:roomId,p_day:dk,p_kind:kind},msg).then(r=>{if(r){S.open="";S.dr=null;render()}});
  DB.absences=(DB.absences||[]).filter(a=>!(a.sid==id&&a.day==dk));if(kind)DB.absences.push({id:uid(),sid:id,day:dk,kind,by:S.user.name,at:now()});
  log(kind?"บันทึก"+AK[kind]:"ยกเลิกสถานะลา/ขาด/มาสาย",id+" วันที่ "+dk);save();S.open="";S.dr=null;toast(msg)}
 function checkView(){const L=stuList(),dn=L.filter(s=>doneToday(s.id)).length,p2=P2();
@@ -683,8 +684,8 @@ function checkView(){const L=stuList(),dn=L.filter(s=>doneToday(s.id)).length,p2
  ${can("score")?`<div class="seg" style="margin:0 0 12px">${[["simple","แบบง่าย"],["p2","แบบละเอียด"]].map(m=>`<button class="${S.mode==m[0]?"on":""}" onclick="setMode('${m[0]}')">${m[1]}</button>`).join("")}</div>`:""}
  ${can("rooms")?`<div class="card" style="padding:12px 16px"><button class="sm" onclick="S.tab='rooms';S.rm=S.room!='all'?S.room:S.rm;S.open='';S.dr=null;render()">+ จัดการห้องและรายชื่อ</button></div>`:""}
  <div class="card"><div class="row" style="border:0;padding:0"><b>ให้คะแนนรายคน · ${sdate(S.evalDate)} (${dn}/${L.length})</b></div>${p2?"":`<p class="note" style="margin:2px 0 0">แตะที่ชื่อเพื่อเปิดรายการตรวจและให้คะแนนได้ทันที</p>`}${L.length?"":'<p class="empty">ไม่พบนิสิตตามเงื่อนไข</p>'}${L.map(s=>{const l=chk(s.id),x=l[l.length-1],dx=roundLast(s.id,S.evalDate),op=S.open==s.id,td=doneToday(s.id),lk=op?lockMsg(s.id):"";
- return`<div data-sid="${esc(s.id)}" style="border-bottom:1px solid var(--line);scroll-margin-top:12px"><div class="row" style="cursor:pointer;border:0" onclick="openSt('${s.id}')"><div><b>${esc(s.n)}</b><br><span class="sub">รหัส ${s.id} · ${rn(s.r)}</span></div><div class="flex" style="justify-content:flex-end;flex-wrap:nowrap"><div style="text-align:right">${stTag(s.id)}${dx?`<br><span class="sub">${dx.score} · ${fd(dx.at)}<br>โดย ${esc(dx.by)}</span>`:x?`<br><span class="sub">ครั้งก่อน ${x.score} (${sdate(cday(x))})</span>`:""}</div></div></div>
- ${op?`${can("score")&&!lk?absBar(s.id):""}${S.dr&&S.dr.sid==s.id?draftForm():lk&&can("score")?`<div class="lock" style="margin:0 0 10px">${esc(lk)}</div>`:p2&&can("score")?`<button class="btn" style="margin:0 0 10px" onclick="startDraft('${s.id}')">ตรวจวันที่ ${sdate(S.evalDate)}</button>`:""}${l.length?`<div style="padding-bottom:12px"><span class="sub">ประวัติ ${l.length} ครั้ง</span>${l.slice().reverse().map(c=>`<div class="row"><div>${fdate(cday(c))} · ครั้งที่ ${c.seq} · <b style="color:${col(c.score)}">${c.score}</b><br><span class="sub">${fd(c.at)} · ${esc(c.by)}</span>${c.edits.map((e,k)=>`<br><span class="sub">✎ ${fd(e.at)} ${esc(e.by)}: ${e.from}→${e.to} (${esc(e.reason)})${editDiff(c,k)}</span>`).join("")}</div><button class="sm" onclick="editDraft('${c.id}')">แก้ไข</button></div>`).join("")}</div>`:""}`:""}</div>`}).join("")}</div>`}
+ return`<div data-sid="${esc(s.id)}" style="border-bottom:1px solid var(--line);scroll-margin-top:12px"><div class="row" style="cursor:pointer;border:0" onclick="openSt('${s.id}','${s.r.id}')"><div><b>${esc(s.n)}</b><br><span class="sub">รหัส ${s.id} · ${rn(s.r)}</span></div><div class="flex" style="justify-content:flex-end;flex-wrap:nowrap"><div style="text-align:right">${stTag(s.id)}${dx?`<br><span class="sub">${dx.score} · ${fd(dx.at)}<br>โดย ${esc(dx.by)}</span>`:x?`<br><span class="sub">ครั้งก่อน ${x.score} (${sdate(cday(x))})</span>`:""}</div></div></div>
+ ${op?`${can("score")&&!lk?absBar(s.id,s.r.id):""}${S.dr&&S.dr.sid==s.id?draftForm():lk&&can("score")?`<div class="lock" style="margin:0 0 10px">${esc(lk)}</div>`:p2&&can("score")?`<button class="btn" style="margin:0 0 10px" onclick="startDraft('${s.id}','${s.r.id}')">ตรวจวันที่ ${sdate(S.evalDate)}</button>`:""}${l.length?`<div style="padding-bottom:12px"><span class="sub">ประวัติ ${l.length} ครั้ง</span>${l.slice().reverse().map(c=>`<div class="row"><div>${fdate(cday(c))} · ครั้งที่ ${c.seq} · <b style="color:${col(c.score)}">${c.score}</b><br><span class="sub">${fd(c.at)} · ${esc(c.by)}</span>${c.edits.map((e,k)=>`<br><span class="sub">✎ ${fd(e.at)} ${esc(e.by)}: ${e.from}→${e.to} (${esc(e.reason)})${editDiff(c,k)}</span>`).join("")}</div><button class="sm" onclick="editDraft('${c.id}')">แก้ไข</button></div>`).join("")}</div>`:""}`:""}</div>`}).join("")}</div>`}
 const PER=[["7","7 วันล่าสุด"],["30","30 วันล่าสุด"],["90","90 วันล่าสุด"],["month","เดือนนี้"],["custom","กำหนดช่วงวันที่ (เช่น ภาคเรียน)"],["all","ทั้งหมด"]];
 const perTx=()=>S.per=="custom"?(S.pf?fdate(S.pf):"เริ่มต้น")+" – "+(S.pt?fdate(S.pt):"ปัจจุบัน"):(PER.find(p=>p[0]==S.per)||PER[5])[1];
 const perBox=()=>S.per=="custom"?`<div class="flex" style="margin-top:8px"><label style="margin:0">ตั้งแต่</label><input type="date" value="${esc(S.pf||"")}" max="${todayKey()}" onchange="setRng('f',this.value)" style="flex:1"><label style="margin:0">ถึง</label><input type="date" value="${esc(S.pt||"")}" max="${todayKey()}" onchange="setRng('t',this.value)" style="flex:1"></div>`:"";
@@ -751,7 +752,7 @@ function roomsView(){const r=curRoom(),rid=r&&r.id,w=qrWarn(r),ad=S.user.role=="
  ${own?`<label>URL เว็บไซต์ของห้องนี้ (ว่าง = ใช้ค่ากลาง${DB.cfg.base?" "+esc(DB.cfg.base):" / URL ปัจจุบัน"})</label><div class="flex"><input id="rqb" data-keep inputmode="url" placeholder="https://uniformcheck.github.io/UNIFORMCHECK/" value="${esc(r.qr||"")}"><button class="sm" onclick="setRoomQr('${r.id}')">บันทึก</button></div>`:""}
  ${ad?`<label>ค่ากลาง URL สำหรับ QR ทุกห้อง (ผู้ดูแล · ว่าง = URL ปัจจุบัน)</label><div class="flex"><input id="qb" data-keep inputmode="url" placeholder="https://example.ac.th/uniform-check.html" value="${esc(DB.cfg.base)}"><button class="sm" onclick="setBase()">บันทึก URL</button></div>`:""}
  <button class="sm" style="margin-top:10px" onclick="mkQR('${r.id}')">สร้าง QR ห้องนี้</button>${S.qr?`<div id="qr" style="margin:12px 0;display:inline-block;padding:10px;background:#fff;border-radius:10px"></div><p class="note" style="word-break:break-all">${esc(S.qr)}</p><button class="sm" onclick="cpTxt(S.qr)">คัดลอกลิงก์</button>`:""}</div>
- <div class="card"><b>นิสิตในห้อง (${r.st.length})</b>${r.st.map(s=>`<div class="row"><span>${esc(s[1])}<br><span class="sub">${esc(s[0])} · ตรวจ ${chk(s[0]).length} ครั้ง</span></span><div class="flex" style="flex-wrap:nowrap">${SRV?`<button class="sm" onclick="askReset('${esc(s[0])}')" title="รีเซ็ตรหัสผ่าน">🔑</button>`:""}<button class="sm dn" onclick="askDelStudent('${esc(s[0])}')">ลบ</button></div></div>`).join("")||'<p class="empty">ยังไม่มีนิสิต</p>'}
+ <div class="card"><b>นิสิตในห้อง (${r.st.length})</b>${r.st.map(s=>`<div class="row"><span>${esc(s[1])}<br><span class="sub">${esc(s[0])} · ตรวจ ${chk(s[0]).length} ครั้ง</span></span><div class="flex" style="flex-wrap:nowrap">${SRV?`<button class="sm" onclick="askReset('${esc(s[0])}')" title="รีเซ็ตรหัสผ่าน">🔑</button>`:""}<button class="sm dn" onclick="askDelStudent('${esc(s[0])}','${r.id}')">ลบ</button></div></div>`).join("")||'<p class="empty">ยังไม่มีนิสิต</p>'}
  <label>เพิ่มนิสิต (เข้าห้อง ${rn(r)})</label><input id="ni" data-keep inputmode="numeric" placeholder="รหัสนิสิต (ตัวเลข 5–12 หลัก)"><input id="nn" data-keep style="margin-top:8px" placeholder="ชื่อ-นามสกุล"><button class="btn" onclick="addStudent()">เพิ่มนิสิต</button>
  <label style="margin-top:16px">เพิ่มหลายคน: วางรายชื่อ บรรทัดละคน (รหัส ตามด้วยชื่อ)</label><textarea id="nb" data-keep rows="4" placeholder="6801004 สมศรี ดีงาม"></textarea><input type="file" style="margin-top:6px" accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv,.tsv,.txt,.docx,.pdf,text/*,application/*" onchange="loadFile(this)"><p class="note" style="margin:4px 0 0">เลือกไฟล์รายชื่อได้: Excel (.xlsx .xls) · .ods · .csv · .txt · Word (.docx) · PDF ที่มีข้อความ — ระบบหาคอลัมน์รหัสและชื่อให้อัตโนมัติ แล้วแสดงในช่องด้านบนให้ตรวจก่อนเพิ่ม</p>${S.imp?`<div class="${S.imp.ok?"note":"err"}" style="${S.imp.ok?"color:var(--ok);font-weight:600":""}">${S.imp.ok?"✓ ":""}${esc(S.imp.t)}</div>`:""}<button class="btn" onclick="addBulk()">เพิ่มทั้งหมด</button><p class="note">${SRV?"ระบบสุ่มรหัสผ่านเริ่มต้นให้นิสิตแต่ละคน และแสดงให้ดาวน์โหลดครั้งเดียวหลังกดเพิ่ม · นิสิตต้องตั้งรหัสใหม่เมื่อเข้าครั้งแรก":"โหมดต้นแบบ: รหัสผ่านเริ่มต้นของนิสิต = รหัสนิสิต (ไม่ปลอดภัยสำหรับใช้งานจริง)"}</p></div>
  ${ad?`<button class="btn dn" onclick="askDelRoom('${r.id}')">ลบห้องนี้</button>`:own?(r.st.length?`<p class="note" style="text-align:center">ลบห้องได้เมื่อไม่มีนิสิตในห้องแล้ว (กันลบคะแนนโดยไม่ตั้งใจ) หรือให้ผู้ดูแลลบ</p>`:`<button class="btn dn" onclick="askDelRoom('${r.id}')">ลบห้องนี้</button>`):""}
