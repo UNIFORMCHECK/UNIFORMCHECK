@@ -727,7 +727,13 @@ function resetRound(){if(!can("day"))return deny();const dk=S.evalDate,room=S.ro
  const rnm=room=="all"?"ทุกห้อง":(DB.rooms.find(r=>r.id==room)||{name:""}).name;
  ask("รีเซ็ตสถานะเป็น \"รอตรวจ\" · "+rnm+" · วันที่ "+fdate(dk)+"?\nทุกคนจะกลับเป็นรอตรวจ เพื่อเริ่มตรวจรอบใหม่ในวันเดียวกัน\nคะแนนที่บันทึกแล้วไม่หาย · คะแนนของวันใช้ผลครั้งล่าสุด",async()=>{
   if(SRV){const r=await srv("uc_reset_round",{p_day:dk,p_room:room});if(!r)return;S.open="";S.dr=null;S.f="all";return toast("รีเซ็ตแล้ว — ทุกคนกลับเป็นรอตรวจ")}
-  const my=myRoomIds(),t0=now();(room=="all"&&my?my:[room]).forEach(rm=>DB.resets.push({id:uid(),day:dk,room:rm,by:S.user.name,at:t0}));log("รีเซ็ตสถานะเป็นรอตรวจ (เริ่มรอบใหม่)",dk+" · "+rnm);save();S.open="";S.dr=null;S.f="all";toast("รีเซ็ตแล้ว — ทุกคนกลับเป็นรอตรวจ")})}
+  const my=myRoomIds(),t0=now(),rooms=room=="all"&&my?my:[room];
+  const openRooms=rooms.filter(rm=>!closedOn(dk,rm));
+  const openSet=new Set(openRooms);
+  /* รีเซ็ตรอบใหม่ต้องล้างสถานะลา/ขาด/มาสายของวันและห้องที่กำลังรีเซ็ตด้วย */
+  DB.absences=(DB.absences||[]).filter(a=>!(a.day==dk&&openSet.has(croom(a))));
+  openRooms.forEach(rm=>DB.resets.push({id:uid(),day:dk,room:rm,by:S.user.name,at:t0}));
+  log("รีเซ็ตสถานะเป็นรอตรวจ (เริ่มรอบใหม่)",dk+" · "+rnm+" · ล้างสถานะลา/ขาด/มาสายแล้ว");save();S.open="";S.dr=null;S.f="all";toast("รีเซ็ตแล้ว — ทุกคนกลับเป็นรอตรวจ (ล้างลา/ขาด/มาสายแล้ว)")})}
 /* v9 (ตามไฟล์ MultiRoom v3 ของ Peter): แสดงตัวเลือกสถานะเสมอ แม้ตรวจแล้วหรือตัดรอบแล้ว — แก้สถานะลา/ขาด/มาสายย้อนหลังได้ (คะแนนยังล็อกตามรอบ) */
 function absBar(id){const dk=S.evalDate,a=absOn(id,dk),lt=lateOn(id,dk),ck=chkOn(id,dk).length,cl=closedFor(id,dk);
  return`<div class="flex" style="margin:0 0 10px;gap:6px"><span class="sub">สถานะวันนี้:</span>${ck?"":Object.keys(ABS).map(k=>`<button class="sm ${a&&a.kind==k?"on":""}" style="padding:6px 12px" onclick="setAbs('${id}','${k}')">${ABS[k]}</button>`).join("")}${a?`<button class="sm" style="padding:6px 12px;background:none" onclick="setAbs('${id}','')">ยกเลิกสถานะ</button>`:""}
