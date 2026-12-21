@@ -227,32 +227,62 @@ async function api(fn,args,noTok){let r;const body=noTok?args:{p_token:TOK,...ar
  if(m){const uk=m.match(/^ไม่รู้จักคำสั่ง:\s*(\S*)/);if(uk)throw new Error(oldSrvMsg(uk[1]));if(/^SESSION/.test(m)){if(!noTok)srvDrop();throw new Error("หมดเวลาการใช้งาน กรุณาเข้าสู่ระบบใหม่")}throw new Error(m)}
  return j}
 /* v8.2: หน้าเว็บกับ Code.gs คนละรุ่น → บอกวิธีแก้ให้ชัด (เดิมขึ้นแค่ "ไม่รู้จักคำสั่ง: …") */
-const NEED_VER="9.2";
+const NEED_VER="9.5";
 function oldSrvMsg(fn){return"Apps Script ที่ URL นี้ยังเป็น Code.gs รุ่นเก่า (ไม่มีคำสั่ง "+(fn||"?")+") — วาง Code.gs รุ่น "+NEED_VER+" แล้วกด Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy · URL ที่หน้าเว็บนี้ใช้ลงท้าย …"+String(SB.gas||"").replace(/\/exec$/,"").slice(-8)+"/exec ต้องตรงกับใน Manage deployments"}
-function srvDrop(){TOK="";try{localStorage.removeItem("uc_tok")}catch(e){}S.user=null;S.dr=null;S.rev=0;S.open="";S.cf=null;S.rq=null;S.out=null;S.pw=null;S.rs=null;S.aud=null;DB=emptyDB();render()}
-async function sync(){const d=await api("uc_load",{p_days:S.loadDays});const g=d.guide||{};CAT.forEach(c=>{g[c]=g[c]||{ref:"",text:"",img:""}});
+function srvDrop(){TOK="";clearTimeout(cT);try{localStorage.removeItem("uc_tok");localStorage.removeItem("uc_cache")}catch(e){}S.user=null;S.dr=null;S.rev=0;S.open="";S.cf=null;S.rq=null;S.out=null;S.pw=null;S.rs=null;S.aud=null;DB=emptyDB();render()}
+/* v9.4: นำข้อมูลจาก uc_load มาใช้ (ใช้ได้ทั้งจากการโหลดปกติ, คำตอบของคำสั่งที่ส่ง p_reload และสำเนาในเครื่อง) */
+function applyLoad(d){const g=d.guide||{};CAT.forEach(c=>{g[c]=g[c]||{ref:"",text:"",img:""}});
  DB={users:d.users||[],rooms:d.rooms||[],checks:(d.checks||[]).map(c=>({...c,memo:c.memo||undefined})),reqs:d.reqs||[],notifs:d.notifs||[],audit:d.audit||[],closures:d.closures||[],resets:d.resets||[],absences:d.absences||[],assign:d.assign||[],loaded:d.loaded||null,mig:!!d.mig,schema:d.schema||0,sver:d.ver||"",snap:d.snap||null,guide:g,cfg:d.cfg||{base:""}};
+ if(SQ.length)DB.checks.push(...SQ.map(j=>j.c).filter(c=>c.pending&&!DB.checks.some(x=>x.id==c.id)));   /* v9.3: คงคะแนนที่ยังส่งไม่เสร็จไว้ */
  if(d.now&&Date.parse(d.now))window.TOFF=Date.parse(d.now)-Date.now();
- if(d.me)S.user={id:d.me.id,name:d.me.name,role:d.me.role};S.mustPw=d.me&&d.me.must_change;S.synced=Date.now();return d}
+ if(d.me)S.user={id:d.me.id,name:d.me.name,role:d.me.role};S.mustPw=d.me&&d.me.must_change;S.synced=Date.now();cacheSave(d);return d}
+async function sync(){return applyLoad(await api("uc_load",{p_days:S.loadDays}))}
+/* v9.4: เก็บสำเนาข้อมูลล่าสุดในเครื่อง → เปิดเว็บครั้งถัดไปแสดงได้ทันที แล้วค่อยโหลดของจริงตามมา · ลบเมื่อออกจากระบบ */
+let cT=0;function cacheSave(d){clearTimeout(cT);cT=setTimeout(()=>{if(!TOK||!S.user)return;try{const g={};Object.keys(d.guide||{}).forEach(k=>{g[k]={...d.guide[k],img:""}});localStorage.setItem("uc_cache",JSON.stringify({tk:TOK.slice(-12),at:Date.now(),d:{...d,guide:g,now:undefined}}))}catch(e){try{localStorage.removeItem("uc_cache")}catch(x){}}},300)}
+function cacheLoad(){try{const c=JSON.parse(localStorage.getItem("uc_cache")||"null");return c&&c.tk==TOK.slice(-12)&&Date.now()-c.at<7*864e5?c.d:null}catch(e){return null}}
 /* เรียกฟังก์ชันเปลี่ยนข้อมูล → โหลดข้อมูลล่าสุด → แจ้งผล (กันกดซ้ำระหว่างรอ) */
 async function srv(fn,args,ok){if(S.busy)return null;S.busy=1;S.toast="กำลังบันทึก…";render();
- let r;try{r=await api(fn,args)}
+ while(SQ.length)await SQ[SQ.length-1].done;   /* v9.3: รอคิวคะแนนที่กำลังส่งให้เสร็จก่อน (เช่น ตัดรอบ/รีเซ็ต จะได้นับครบ) */
+ let r;try{r=await api(fn,{...args,p_reload:1,p_days:S.loadDays})}
  catch(e){try{if(TOK&&!/^SESSION|เข้าสู่ระบบใหม่/.test(e.message))await sync()}catch(x){}S.busy=0;S.toast="";toast(e.message);return null}
  /* v8.1: เซิร์ฟเวอร์ยืนยันแล้ว → คืนผลเสมอ แม้โหลดข้อมูลล่าสุดไม่สำเร็จ (กันรหัสผ่านชั่วคราวที่สร้างแล้วหายไป) */
- let sy=1;try{await sync()}catch(e){sy=0}S.busy=0;S.toast="";
+ let sy=1;try{if(r&&r._load){applyLoad(r._load);delete r._load}else await sync()}catch(e){sy=0}S.busy=0;S.toast="";
  if(!sy){S.syncErr=1;toast((ok||"บันทึกแล้ว")+" — แต่โหลดข้อมูลล่าสุดไม่สำเร็จ กดรีเฟรช (⟳) ก่อนทำรายการต่อ")}else{S.syncErr=0;if(ok)toast(ok);else render()}
  return r||{}}   /* v7: ผิดพลาด/หมดเวลา → โหลดข้อมูลจริงจากเซิร์ฟเวอร์ (กันเข้าใจผิดว่ายังไม่บันทึกแล้วกดซ้ำ) */
 /* v8.1: โหลดข้อมูลล่าสุดด้วยมือ (ใช้หลังเน็ตหลุด หรือเมื่อ Sync หลังบันทึกไม่สำเร็จ) */
 async function refreshNow(){if(S.busy)return;S.busy=1;S.toast="กำลังโหลดข้อมูลล่าสุด…";render();try{await sync();S.syncErr=0;S.busy=0;S.toast="";toast("โหลดข้อมูลล่าสุดแล้ว")}catch(e){S.busy=0;S.toast="";toast(e.message)}}
-async function srvInit(){DB=emptyDB();if(TOK){try{await sync();if(!TABS[S.user.role].some(t=>t[0]==S.tab))S.tab=TABS[S.user.role][0][0];applyHr();if(S.mustPw)S.pw={force:1}}catch(e){S.user=null;DB=emptyDB()}}render()}
+async function srvInit(){DB=emptyDB();
+ /* v9.4: มีสำเนาในเครื่อง → แสดงทันที แล้วโหลดของจริงเบื้องหลัง */
+ const c=TOK&&cacheLoad();if(c){try{applyLoad(c);if(!TABS[S.user.role].some(t=>t[0]==S.tab))S.tab=TABS[S.user.role][0][0];applyHr();S.stale=1;render()}catch(e){DB=emptyDB();S.user=null}}
+ if(TOK){try{await sync();S.stale=0;if(!TABS[S.user.role].some(t=>t[0]==S.tab))S.tab=TABS[S.user.role][0][0];applyHr();if(S.mustPw)S.pw={force:1}}catch(e){if(!c||/^SESSION|เข้าสู่ระบบใหม่/.test(e.message)){S.user=null;DB=emptyDB();try{localStorage.removeItem("uc_cache")}catch(x){}}else{S.stale=0;S.syncErr=1;toast("โหลดข้อมูลล่าสุดไม่สำเร็จ — แสดงข้อมูลที่เก็บไว้ในเครื่อง กดรีเฟรช (⟳)")}}}render()}
 async function srvLogin(u,p){if(S.busy)return;S.busy=1;S.err="";
- try{const r=await api("uc_login",{p_id:u,p_pw:p,p_role:S.role},true);TOK=r.token;try{localStorage.setItem("uc_tok",TOK)}catch(e){}
-  await sync();S.tab=TABS[S.user.role][0][0];S.room="all";S.rm="";S.q="";S.f="all";S.per="all";S.evalDate=S.sumDate=todayKey();S.sumMode="day";S.loadDays=60;S.merr="";S.sm=null;applyHr();if(r.user.must_change)S.pw={force:1};S.busy=0;render()}
+ try{const r=await api("uc_login",{p_id:u,p_pw:p,p_role:S.role,p_reload:1,p_days:60},true);TOK=r.token;try{localStorage.setItem("uc_tok",TOK)}catch(e){}
+  if(r._load)applyLoad(r._load);else await sync();   /* v9.4: เข้าระบบ + โหลดข้อมูลในรอบเดียว */S.tab=TABS[S.user.role][0][0];S.room="all";S.rm="";S.q="";S.f="all";S.per="all";S.evalDate=S.sumDate=todayKey();S.sumMode="day";S.loadDays=60;S.merr="";S.sm=null;applyHr();if(r.user.must_change)S.pw={force:1};S.busy=0;render()}
  catch(e){S.busy=0;er(e.message)}}
-async function srvLogout(){const t=TOK;srvDrop();S.clr=["u"];render();if(t)try{await api("uc_logout",{p_token:t},true)}catch(e){}}
-async function srvSaveNew(d,order){const day=d.day||S.evalDate,r=await srv("uc_save_check",{p_sid:d.sid,p_room:d.room||PK(d.k)[1]||roomOfS(d.sid),p_st:d.st,p_notes:d.notes,p_memo:d.memo||"",p_day:day});if(!r){S.rev=0;return render()}
-  const nxt=order&&allS().some(s=>s.k==d.k)?nextOf(d.k,order):"";undoToast(r.id,nm(d.sid)+" ("+sdate(r.day||day)+") = "+r.score+(order&&!nxt?" · ครบทุกคนในรายการแล้ว":""));openNext(nxt)}
-async function srvUndo(cid){const c=DB.checks.find(x=>x.id==cid);const r=await srv("uc_undo_check",{p_cid:cid});if(!r||!c)return;
+async function srvLogout(){if(SQ.length){S.toast="กำลังส่งคะแนนที่ค้างอยู่ "+SQ.length+" รายการ…";render();while(SQ.length)await SQ[SQ.length-1].done}const t=TOK;srvDrop();S.clr=["u"];render();if(t)try{await api("uc_logout",{p_token:t},true)}catch(e){}}
+/* v9.3: บันทึกคะแนนแบบไม่ต้องรอ — แสดงผลและเปิดคนถัดไปทันที แล้วส่งเข้าเซิร์ฟเวอร์ตามคิวทีละรายการ (เรียงลำดับ)
+   · ไม่โหลดข้อมูลทั้งหมดใหม่หลังบันทึกทุกครั้ง (เดิมรอ 2 รอบ: บันทึก + โหลดใหม่)
+   · ถ้าบันทึกไม่สำเร็จ: เอารายการนั้นออก โหลดข้อมูลจริงจากเซิร์ฟเวอร์ และแจ้งชื่อนิสิตให้ตรวจใหม่ */
+var SQ=[],TMP={},sqRun=0;
+window.addEventListener("beforeunload",e=>{if(SQ.length){e.preventDefault();e.returnValue=""}});
+function sqPending(){return SQ.length}
+async function srvSaveNew(d,order){const day=d.day||S.evalDate,[sid,rm0]=PK(d.k||d.sid),room=d.room||rm0||roomOfS(sid),k=sid+"@"+room,sc=calc(d.st),tmp="tmp_"+uid(),l=chk(k);
+ const c={id:tmp,sid,room,seq:l.length?l[l.length-1].seq+1:1,st:d.st.slice(),notes:d.notes.slice(),score:sc,by:S.user.name,by_id:S.user.id,at:new Date(Date.now()+(window.TOFF||0)).toISOString(),day,edits:[],pending:1};if(d.memo&&d.memo.trim())c.memo=d.memo.trim().slice(0,500);
+ DB.absences=(DB.absences||[]).filter(a=>!(a.sid==sid&&a.day==day&&a.kind!="late"&&croom(a)==room));DB.checks.push(c);
+ const j={c,tmp,args:{p_sid:sid,p_room:room,p_st:d.st,p_notes:d.notes,p_memo:d.memo||"",p_day:day}};j.done=new Promise(r=>j.fin=r);TMP[tmp]=j;SQ.push(j);
+ const nxt=order?nextOf(k,order):"";undoToast(tmp,nm(sid)+" ("+sdate(day)+") = "+sc+(order&&!nxt?" · ครบทุกคนในรายการแล้ว":""));
+ if(order)openNext(nxt);else{if(S.open==k){S.open="";S.dr=null}S.rev=0;render()}
+ runSQ()}
+async function runSQ(){if(sqRun)return;sqRun=1;
+ while(SQ.length){const j=SQ[0];let ok=0;
+  try{const r=await api("uc_save_check",j.args);j.c.id=r.id;if(r.seq)j.c.seq=r.seq;if(r.score!=null)j.c.score=r.score;delete j.c.pending;if(S.undo==j.tmp)S.undo=r.id;ok=1}
+  catch(e){j.c.pending=0;DB.checks=DB.checks.filter(x=>x!==j.c);if(S.undo==j.tmp){S.undo=null}
+   const rest=SQ.slice(1).map(x=>x.c);try{if(TOK&&!/^SESSION|เข้าสู่ระบบใหม่/.test(e.message)){await sync();DB.checks.push(...rest.filter(c=>!DB.checks.some(x=>x.id==c.id)))}}catch(x){}
+   S.sqErr=(S.sqErr||[]).concat(nm(j.c.sid));toast("บันทึกคะแนนของ "+nm(j.c.sid)+" ไม่สำเร็จ: "+e.message+" — กรุณาตรวจคนนี้ใหม่")}
+  SQ.shift();delete TMP[j.tmp];j.fin(ok);render()}
+ sqRun=0}
+async function srvUndo(cid){const tj=TMP[cid];if(tj){const qi=SQ.indexOf(tj);if(qi>0){SQ.splice(qi,1);delete TMP[cid];DB.checks=DB.checks.filter(x=>x!==tj.c);tj.fin(0);const c=tj.c;S.open=ckey(c);S.dr=can("score")?{...newDr(ckey(c)),st:c.st.slice(),notes:c.notes.slice(),memo:c.memo||""}:null;return toast("เลิกทำแล้ว — แก้ไขฟอร์มแล้วบันทึกใหม่ได้")}S.toast="กำลังรอบันทึกให้เสร็จก่อนเลิกทำ…";render();if(!(await tj.done))return;cid=tj.c.id}
+ const c=DB.checks.find(x=>x.id==cid);const r=await srv("uc_undo_check",{p_cid:cid});if(!r||!c)return;
  S.open=ckey(c);S.dr=can("score")?{...newDr(ckey(c)),st:c.st.slice(),notes:c.notes.slice(),memo:c.memo||""}:null;toast("เลิกทำแล้ว — แก้ไขฟอร์มแล้วบันทึกใหม่ได้")}
 async function srvAdd(room,list,clr,d0,b0){d0=d0||0;b0=b0||0;const r=await srv("uc_add_students",{p_room:room.id,p_list:list});if(!r)return;
  const nf=(r.fail!=null?r.fail:(r.bad||0))+d0+b0,parts=[];if(r.created)parts.push("สร้างบัญชีใหม่ "+r.created+" คน");if(r.linked)parts.push("เพิ่มแล้ว (ใช้บัญชีเดิมของนิสิต) "+r.linked+" คน");if(r.here)parts.push("มีในห้องนี้แล้ว "+r.here+" คน");if(r.dup)parts.push("ซ้ำในรายการ "+r.dup);if(nf)parts.push("เพิ่มไม่ได้ "+nf+" รายการ");
@@ -268,7 +298,7 @@ async function chPw(){const o=$("pw0").value,n=$("pw1").value,c=$("pw2").value;i
  if(S.busy)return;S.busy=1;try{await api("uc_change_pw",{p_old:o,p_new:n});S.busy=0;S.pw=null;S.mustPw=false;toast("เปลี่ยนรหัสผ่านแล้ว")}catch(e){S.busy=0;S.pw.err=e.message;render()}}
 function askReset(id,name){name=name||nm(id);ask("รีเซ็ตรหัสผ่านของ "+name+" ("+id+")?\nระบบจะสุ่มรหัสชั่วคราวใหม่ (แสดงครั้งเดียว) รหัสเดิมใช้ไม่ได้ทันที และต้องตั้งรหัสใหม่เมื่อเข้าระบบครั้งถัดไป",async()=>{const r=await srv("uc_reset_pw",{p_uid:id});if(r&&r.pw)showCreds([[r.id,r.name,r.pw]],"รหัสผ่านชั่วคราวของ "+r.name,"reset-"+r.id)})}
 /* ดึงข้อมูลใหม่อัตโนมัติทุก 30 วินาที และเมื่อกลับมาที่หน้า (ข้ามถ้ากำลังกรอกฟอร์ม) */
-function idle(){const a=document.activeElement;return SRV&&TOK&&S.user&&!S.busy&&!S.dr&&!S.cf&&!S.rq&&!S.out&&!S.pw&&!S.rev&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))}
+function idle(){const a=document.activeElement;return SRV&&TOK&&S.user&&!S.busy&&!SQ.length&&!S.dr&&!S.cf&&!S.rq&&!S.out&&!S.pw&&!S.rev&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))}
 const waitN=()=>DB.reqs.filter(r=>r.st=="wait").length;
 async function autoSync(){if(!idle()||document.visibilityState=="hidden")return;const w0=waitN();try{await sync();if(idle()){const w1=waitN();if(S.user&&S.user.role!="student"&&w1>w0)toast("มีคำร้องใหม่จากนิสิต "+(w1-w0)+" รายการ — ดูที่แท็บ \"คำร้อง\"");else render()}}catch(e){}}
 S.off=navigator.onLine===false;window.addEventListener("online",()=>{S.off=false;if(S.user){render();autoSync()}});window.addEventListener("offline",()=>{S.off=true;render()});
