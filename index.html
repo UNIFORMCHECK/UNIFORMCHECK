@@ -671,12 +671,25 @@ function resetRound(){if(!can("day"))return deny();const dk=S.evalDate,room=S.ro
   if(SRV){const r=await srv("uc_reset_round",{p_day:dk,p_room:room});if(!r)return;S.open="";S.dr=null;S.f="all";return toast("รีเซ็ตแล้ว — ทุกคนกลับเป็นรอตรวจ")}
   const my=myRoomIds(),t0=now();(room=="all"&&my?my:[room]).forEach(rm=>DB.resets.push({id:uid(),day:dk,room:rm,by:S.user.name,at:t0}));log("รีเซ็ตสถานะเป็นรอตรวจ (เริ่มรอบใหม่)",dk+" · "+rnm);save();S.open="";S.dr=null;S.f="all";toast("รีเซ็ตแล้ว — ทุกคนกลับเป็นรอตรวจ")})}
 function absBar(id,roomId){const dk=S.evalDate,a=absOn(id,dk,roomId),lt=lateOn(id,dk,roomId),ck=chkOn(id,dk).length;
- return`<div class="flex" style="margin:0 0 10px;gap:6px">${ck?"":`<span class="sub">ไม่ได้มาตรวจ:</span>${Object.keys(ABS).map(k=>`<button class="sm ${a&&a.kind==k?"on":""}" style="padding:6px 12px" onclick="setAbs('${id}','${k}','${roomId||S.room}')">${ABS[k]}</button>`).join("")}${a?`<button class="sm" style="padding:6px 12px;background:none" onclick="setAbs('${id}','','${roomId||S.room}')">ยกเลิก</button>`:""}`}
- <button class="sm ${lt?"on":""}" style="padding:6px 12px" onclick="setAbs('${id}','${lt?"":"late"}','${roomId||S.room}')" title="มาสาย = ยังตรวจชุดและคิดคะแนนตามปกติ">${lt?"✓ มาสาย (แตะเพื่อยกเลิก)":"⏰ มาสาย"}</button></div>`}
+ /* แสดงตัวเลือกสถานะเสมอ แม้ตรวจ/ตัดรอบแล้ว เพื่อให้แก้สถานะย้อนหลังได้; การตั้งลา/ขาดยังถูกป้องกันถ้ามีคะแนนวันนั้น */
+ return`<div class="flex" style="margin:0 0 10px;gap:6px"><span class="sub">สถานะวันนี้:</span>${Object.keys(ABS).map(k=>`<button class="sm ${a&&a.kind==k?"on":""}" style="padding:6px 12px" onclick="setAbs('${id}','${k}','${roomId||S.room}')">${ABS[k]}</button>`).join("")}${a?`<button class="sm" style="padding:6px 12px;background:none" onclick="setAbs('${id}','','${roomId||S.room}')">ยกเลิกสถานะ</button>`:""}
+ <button class="sm ${lt?"on":""}" style="padding:6px 12px" onclick="setAbs('${id}','${lt?"":"late"}','${roomId||S.room}')" title="มาสาย = ยังตรวจชุดและคิดคะแนนตามปกติ">${lt?"✓ มาสาย (แตะเพื่อยกเลิก)":"⏰ มาสาย"}</button>${ck?'<span class="sub">มีคะแนนตรวจวันนี้</span>':""}</div>`}
 function setAbs(id,kind,roomId){if(!can("score"))return deny();roomId=roomId||(S.room!="all"?S.room:roomOfS(id));const dk=S.evalDate,lk=lockMsg(id);if(lk)return toast(lk);
  if(kind&&kind!="late"&&chkOn(id,dk).length)return toast("มีผลการตรวจของวันนี้แล้ว จึงบันทึกเป็นลา/ขาดไม่ได้ (บันทึก \"มาสาย\" ได้)");
  const msg=kind?nm(id)+" · "+AK[kind]+" ("+sdate(dk)+")":"ยกเลิกสถานะลา/ขาด/มาสายของ "+nm(id);
- if(SRV)return srv("uc_set_absence",{p_sid:id,p_room:roomId,p_day:dk,p_kind:kind},msg).then(r=>{if(r){S.open="";S.dr=null;render()}});
+ if(SRV){
+  /* บันทึกสถานะทันที: ไม่เรียก sync()/โหลดหน้าใหม่หลัง API ยืนยันแล้ว */
+  if(S.busy)return;
+  S.busy=1;
+  api("uc_set_absence",{p_sid:id,p_room:roomId,p_day:dk,p_kind:kind}).then(r=>{
+   DB.absences=(DB.absences||[]).filter(a=>!(a.sid==id&&a.day==dk&&(a.room_id||roomOfS(a.sid))==roomId));
+   if(kind)DB.absences.push({id:(r&&r.id)||uid(),sid:id,day:dk,kind,by:S.user.name,at:(r&&r.at)||now(),room_id:roomId});
+   S.busy=0;S.open="";S.dr=null;render();toast(msg);
+  }).catch(e=>{
+   S.busy=0;toast(e.message||"บันทึกสถานะไม่สำเร็จ");
+  });
+  return;
+ }
  DB.absences=(DB.absences||[]).filter(a=>!(a.sid==id&&a.day==dk));if(kind)DB.absences.push({id:uid(),sid:id,day:dk,kind,by:S.user.name,at:now()});
  log(kind?"บันทึก"+AK[kind]:"ยกเลิกสถานะลา/ขาด/มาสาย",id+" วันที่ "+dk);save();S.open="";S.dr=null;toast(msg)}
 function checkView(){const L=stuList(),dn=L.filter(s=>doneToday(s.id)).length,p2=P2();
@@ -685,7 +698,7 @@ function checkView(){const L=stuList(),dn=L.filter(s=>doneToday(s.id)).length,p2
  ${can("rooms")?`<div class="card" style="padding:12px 16px"><button class="sm" onclick="S.tab='rooms';S.rm=S.room!='all'?S.room:S.rm;S.open='';S.dr=null;render()">+ จัดการห้องและรายชื่อ</button></div>`:""}
  <div class="card"><div class="row" style="border:0;padding:0"><b>ให้คะแนนรายคน · ${sdate(S.evalDate)} (${dn}/${L.length})</b></div>${p2?"":`<p class="note" style="margin:2px 0 0">แตะที่ชื่อเพื่อเปิดรายการตรวจและให้คะแนนได้ทันที</p>`}${L.length?"":'<p class="empty">ไม่พบนิสิตตามเงื่อนไข</p>'}${L.map(s=>{const l=chk(s.id),x=l[l.length-1],dx=roundLast(s.id,S.evalDate),op=S.open==s.id,td=doneToday(s.id),lk=op?lockMsg(s.id):"";
  return`<div data-sid="${esc(s.id)}" style="border-bottom:1px solid var(--line);scroll-margin-top:12px"><div class="row" style="cursor:pointer;border:0" onclick="openSt('${s.id}','${s.r.id}')"><div><b>${esc(s.n)}</b><br><span class="sub">รหัส ${s.id} · ${rn(s.r)}</span></div><div class="flex" style="justify-content:flex-end;flex-wrap:nowrap"><div style="text-align:right">${stTag(s.id)}${dx?`<br><span class="sub">${dx.score} · ${fd(dx.at)}<br>โดย ${esc(dx.by)}</span>`:x?`<br><span class="sub">ครั้งก่อน ${x.score} (${sdate(cday(x))})</span>`:""}</div></div></div>
- ${op?`${can("score")&&!lk?absBar(s.id,s.r.id):""}${S.dr&&S.dr.sid==s.id?draftForm():lk&&can("score")?`<div class="lock" style="margin:0 0 10px">${esc(lk)}</div>`:p2&&can("score")?`<button class="btn" style="margin:0 0 10px" onclick="startDraft('${s.id}','${s.r.id}')">ตรวจวันที่ ${sdate(S.evalDate)}</button>`:""}${l.length?`<div style="padding-bottom:12px"><span class="sub">ประวัติ ${l.length} ครั้ง</span>${l.slice().reverse().map(c=>`<div class="row"><div>${fdate(cday(c))} · ครั้งที่ ${c.seq} · <b style="color:${col(c.score)}">${c.score}</b><br><span class="sub">${fd(c.at)} · ${esc(c.by)}</span>${c.edits.map((e,k)=>`<br><span class="sub">✎ ${fd(e.at)} ${esc(e.by)}: ${e.from}→${e.to} (${esc(e.reason)})${editDiff(c,k)}</span>`).join("")}</div><button class="sm" onclick="editDraft('${c.id}')">แก้ไข</button></div>`).join("")}</div>`:""}`:""}</div>`}).join("")}</div>`}
+ ${op?`${can("score")?absBar(s.id,s.r.id):""}${S.dr&&S.dr.sid==s.id?draftForm():lk&&can("score")?`<div class="lock" style="margin:0 0 10px">${esc(lk)}</div>`:p2&&can("score")?`<button class="btn" style="margin:0 0 10px" onclick="startDraft('${s.id}','${s.r.id}')">ตรวจวันที่ ${sdate(S.evalDate)}</button>`:""}${l.length?`<div style="padding-bottom:12px"><span class="sub">ประวัติ ${l.length} ครั้ง</span>${l.slice().reverse().map(c=>`<div class="row"><div>${fdate(cday(c))} · ครั้งที่ ${c.seq} · <b style="color:${col(c.score)}">${c.score}</b><br><span class="sub">${fd(c.at)} · ${esc(c.by)}</span>${c.edits.map((e,k)=>`<br><span class="sub">✎ ${fd(e.at)} ${esc(e.by)}: ${e.from}→${e.to} (${esc(e.reason)})${editDiff(c,k)}</span>`).join("")}</div><button class="sm" onclick="editDraft('${c.id}')">แก้ไข</button></div>`).join("")}</div>`:""}`:""}</div>`}).join("")}</div>`}
 const PER=[["7","7 วันล่าสุด"],["30","30 วันล่าสุด"],["90","90 วันล่าสุด"],["month","เดือนนี้"],["custom","กำหนดช่วงวันที่ (เช่น ภาคเรียน)"],["all","ทั้งหมด"]];
 const perTx=()=>S.per=="custom"?(S.pf?fdate(S.pf):"เริ่มต้น")+" – "+(S.pt?fdate(S.pt):"ปัจจุบัน"):(PER.find(p=>p[0]==S.per)||PER[5])[1];
 const perBox=()=>S.per=="custom"?`<div class="flex" style="margin-top:8px"><label style="margin:0">ตั้งแต่</label><input type="date" value="${esc(S.pf||"")}" max="${todayKey()}" onchange="setRng('f',this.value)" style="flex:1"><label style="margin:0">ถึง</label><input type="date" value="${esc(S.pt||"")}" max="${todayKey()}" onchange="setRng('t',this.value)" style="flex:1"></div>`:"";
