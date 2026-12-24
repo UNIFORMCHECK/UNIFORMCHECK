@@ -138,7 +138,7 @@ const CAN={rooms:["admin"],roomAdmin:["admin"],owner:["admin"],guide:["admin"],s
 const can=a=>!!S.user&&(CAN[a]||[]).includes(S.user.role);
 const deny=()=>{toast("ไม่มีสิทธิ์ดำเนินการนี้");return false};
 const roomHash=()=>(location.hash.match(/^#room-([\w.-]{1,40})$/)||[])[1]||"";
-let DB,S={loadDays:60,user:null,tab:"",cf:null,out:null,rm:"",qr:"",err:"",merr:"",sm:null,clr:null,toast:"",role:"student",boot:"",hr:roomHash()};
+let DB,S={loadDays:60,user:null,tab:"",cf:null,out:null,rm:"",qr:"",err:"",merr:"",sm:null,clr:null,toast:"",role:"student",boot:"",hr:roomHash(),reg:null};
 if(S.hr)S.role="student";
 /* v9: นิสิต 1 คนอยู่ได้หลายห้อง → ข้อมูลรายวัน/คะแนน/ลา-ขาด แยกตามคู่ (นิสิต, ห้อง)
    "k" = รหัสนิสิต หรือ "รหัสนิสิต@รหัสห้อง" · ไม่มี @ = ทุกห้องของนิสิตคนนั้น (ใช้กับมุมมองรวม) */
@@ -204,7 +204,7 @@ async function api(fn,args,noTok,again){let r;const body=noTok?args:{p_token:TOK
  if(m){const uk=m.match(/^ไม่รู้จักคำสั่ง:\s*(\S*)/);if(uk)throw new Error(oldSrvMsg(uk[1]));if(/^GEO/.test(m)&&!noTok&&fn!="uc_geo"){if(!again&&await geoAgain())return api(fn,args,noTok,1);throw Object.assign(new Error(m.replace(/^GEO:\s*/,"")),{geo:1})}if(/^SESSION/.test(m)){if(!noTok)srvDrop();throw new Error("หมดเวลาการใช้งาน กรุณาเข้าสู่ระบบใหม่")}throw new Error(m)}
  return j}
 /* v8.2: หน้าเว็บกับ Code.gs คนละรุ่น → บอกวิธีแก้ให้ชัด (เดิมขึ้นแค่ "ไม่รู้จักคำสั่ง: …") */
-const NEED_VER="10.8";
+const NEED_VER="10.9";
 function oldSrvMsg(fn){return"Apps Script ที่ URL นี้ยังเป็น Code.gs รุ่นเก่า (ไม่มีคำสั่ง "+(fn||"?")+") — วาง Code.gs รุ่น "+NEED_VER+" แล้วกด Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy · URL ที่หน้าเว็บนี้ใช้ลงท้าย …"+String(SB.gas||"").replace(/\/exec$/,"").slice(-8)+"/exec ต้องตรงกับใน Manage deployments"}
 function srvDrop(){TOK="";clearTimeout(cT);try{localStorage.removeItem("uc_tok");localStorage.removeItem("uc_cache")}catch(e){}S.user=null;S.cf=null;S.out=null;S.pw=null;S.rs=null;S.aud=null;S.geo=null;selfReset();DB=emptyDB();render()}
 /* v9.4: นำข้อมูลจาก uc_load มาใช้ (ใช้ได้ทั้งจากการโหลดปกติ, คำตอบของคำสั่งที่ส่ง p_reload และสำเนาในเครื่อง) */
@@ -316,6 +316,24 @@ async function login(){
  if(!ok){L.f++;if(L.f>=5){L.u=Date.now()+3e4;L.f=0}setLock(L);
   return er(a&&a.ph==await hh(p)&&a.role!=S.role?"บัญชีนี้ไม่ใช่บทบาท \""+ROLE[S.role]+"\" — กรุณาเลือกบทบาทให้ถูกต้อง":"รหัสผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")}
  setLock({f:0,u:0});S.user={id:a.id,name:a.name,role:a.role};S.err="";S.tab=TABS[a.role][0][0];S.rm="";S.merr="";S.sm=null;applyHr();log("เข้าสู่ระบบ");save();render();
+}
+async function regSendOtp(){
+ if(!SRV||!GAS)return er("ระบบสมัครสมาชิกต้องเชื่อมต่อฐานข้อมูลกลาง Google Apps Script");
+ const id=($("regid")?$("regid").value:S.reg&&S.reg.id||"").trim(),name=($("regname")?$("regname").value:S.reg&&S.reg.name||"").trim();
+ if(!/^\d{5,12}$/.test(id))return er("รหัสนิสิตต้องเป็นตัวเลข 5–12 หลัก");
+ if(!name)return er("กรุณากรอกชื่อ–นามสกุล");
+ S.reg={step:1,id,name};S.busy=1;S.err="";render();
+ try{const r=await api("uc_register_send_otp",{p_id:id,p_name:name},true);S.reg={step:2,id,name,email:r.email_hint};S.err="";toast("ส่ง OTP ไปยัง "+r.email_hint+" แล้ว");}
+ catch(e){S.err=e.message}finally{S.busy=0;render()}
+}
+async function regComplete(){
+ const otp=$("regotp").value.trim(),pw=$("regpw").value,pw2=$("regpw2").value;
+ if(!/^\d{6}$/.test(otp))return er("กรุณากรอก OTP 6 หลัก");
+ if(pw.length<8)return er("รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร");
+ if(pw!==pw2)return er("รหัสผ่านทั้งสองช่องไม่ตรงกัน");
+ S.busy=1;S.err="";render();
+ try{await api("uc_register_verify_otp",{p_id:S.reg.id,p_otp:otp,p_pw:pw},true);const id=S.reg.id;S.reg=null;S.role="student";S.busy=0;await srvLogin(id,pw);if(!S.user)S.err="สมัครสมาชิกแล้ว กรุณาเข้าสู่ระบบด้วยรหัสนิสิตและรหัสผ่านที่ตั้งไว้";}
+ catch(e){S.err=e.message;S.busy=0;render()}
 }
 function logout(){if(SRV)return srvLogout();if(S.user)log("ออกจากระบบ");save();S.user=null;S.out=null;S.cf=null;S.qr="";S.merr="";S.sm=null;S.clr=["u"];render()}
 const loadedFrom=()=>SRV&&DB.loaded&&DB.loaded.from||"";
@@ -536,15 +554,19 @@ async function gImg(i,el){if(!can("guide"))return deny();const f=el.files[0];if(
 /* ---------- views ---------- */
 function trend(v,lb){const p=v.map((x,i)=>[30+i*(220/Math.max(v.length-1,1)),118-Math.round(x*.95)]);if(!v.length)return'<p class="note">ยังไม่มีข้อมูล</p>';
  return`<svg viewBox="0 0 280 140" width="100%"><polyline points="${p.map(q=>q.join(",")).join(" ")}" fill="none" stroke="var(--pri)" stroke-width="3"/>${p.map((q,i)=>`<circle cx="${q[0]}" cy="${q[1]}" r="5" fill="var(--pri)"/><text x="${q[0]}" y="${q[1]-9}" text-anchor="middle" font-size="12" fill="var(--ink)">${v[i]}</text><text x="${q[0]}" y="136" text-anchor="middle" font-size="10" fill="var(--mute)">${lb[i]}</text>`).join("")}</svg>`}
-function loginView(){const st=S.role=="student";
- return`<div class="card" style="margin-top:32px;max-width:460px;margin-inline:auto"><div class="brand"><img src="${LOGO_FULL}" alt="Uniform Check"><p class="sub">เช็กความเรียบร้อย สร้างวินัยการแต่งกาย</p></div>
+function loginView(){const st=S.role=="student",rg=S.reg;
+ const signup=rg?`<div class="card" style="margin-top:32px;max-width:460px;margin-inline:auto"><div class="brand"><img src="${LOGO_FULL}" alt="Uniform Check"><p class="sub">สมัครสมาชิกนิสิต</p></div>
+ ${rg.step===1?`<label>รหัสนิสิต</label><input id="regid" inputmode="numeric" autocomplete="username" placeholder="กรอกรหัสนิสิต" value="${esc(rg.id||"")}"><label>ชื่อ–นามสกุล</label><input id="regname" autocomplete="name" placeholder="ชื่อและนามสกุล" value="${esc(rg.name||"")}"><p class="note">ระบบจะส่งรหัส OTP ไปยังอีเมล <b>รหัสนิสิต@msu.ac.th</b></p><button class="btn" onclick="regSendOtp()" ${S.busy?"disabled":""}>ส่งรหัสยืนยัน</button>`:`<p class="note">ส่งรหัสยืนยันไปยัง <b>${esc(rg.email)}</b> แล้ว กรุณาตรวจสอบกล่องจดหมายและจดหมายขยะ</p><label>รหัส OTP 6 หลัก</label><input id="regotp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><label>ตั้งรหัสผ่าน (อย่างน้อย 8 ตัวอักษร)</label><input id="regpw" type="password" autocomplete="new-password"><label>ยืนยันรหัสผ่าน</label><input id="regpw2" type="password" autocomplete="new-password"><button class="btn" onclick="regComplete()" ${S.busy?"disabled":""}>ยืนยันและสร้างบัญชี</button><button class="btn secondary" style="margin-top:8px" onclick="S.reg={step:1,id:S.reg.id,name:S.reg.name};S.err='';render()">กลับไปแก้ข้อมูล</button><button class="btn secondary" style="margin-top:8px" onclick="regSendOtp()" ${S.busy?"disabled":""}>ส่ง OTP อีกครั้ง</button>`}
+ ${S.err?`<div class="err">${esc(S.err)}</div>`:""}<button class="btn secondary" style="margin-top:12px" onclick="S.reg=null;S.err='';render()">กลับเข้าสู่ระบบ</button></div>`:`<div class="card" style="margin-top:32px;max-width:460px;margin-inline:auto"><div class="brand"><img src="${LOGO_FULL}" alt="Uniform Check"><p class="sub">เช็กความเรียบร้อย สร้างวินัยการแต่งกาย</p></div>
  <div class="seg" style="grid-template-columns:repeat(2,1fr)">${["student","admin"].map(r=>`<button class="${S.role==r?"on":""}" onclick="S.role='${r}';S.err='';render()">${ROLE[r]}</button>`).join("")}</div>
  ${S.boot?`<div class="err">${esc(S.boot)}</div>`:""}
  ${S.hr?'<div class="warnb" style="margin:10px 0 0">📷 คุณเปิดลิงก์จาก QR ของห้องเรียน — กรุณาเข้าสู่ระบบก่อน ระบบจะแสดงเฉพาะข้อมูลของบัญชีคุณเท่านั้น</div>':""}
  <label>${st?"รหัสนิสิต":"รหัสผู้ดูแลระบบ"}</label><input id="u" data-keep autocomplete="username" ${st?'inputmode="numeric"':""}>
  <label>รหัสผ่าน</label><input id="p" type="password" autocomplete="current-password" onkeydown="if(event.key=='Enter')login()">
  ${S.err?`<div class="err">${esc(S.err)}</div>`:""}<button class="btn" onclick="login()">เข้าสู่ระบบ</button>
- ${SRV?`<p class="note" style="margin-top:14px">🔒 เชื่อมต่อฐานข้อมูลกลาง — ข้อมูลตรงกันทุกเครื่อง · นิสิตเข้าครั้งแรก: รหัสผู้ใช้และรหัสผ่าน = รหัสนิสิต แล้วระบบจะให้ตั้งรหัสใหม่ทันที (ถ้าได้รหัสชั่วคราวจากผู้ดูแลระบบ ให้ใช้รหัสนั้น)</p><details class="note"><summary style="cursor:pointer">ลืมรหัสผ่าน?</summary>นิสิต: แจ้งผู้ดูแลระบบให้กด 🔑 รีเซ็ต · ผู้ดูแลระบบ: รีเซ็ตได้ที่ Apps Script (ดูคู่มือ) — ระบบจะออกรหัสชั่วคราวใหม่ให้ และรหัสเดิมจะใช้ไม่ได้ทันที · เข้าผิด 5 ครั้งระบบล็อก 5 นาที</details>`:`<div class="warnb" style="margin-top:14px">⚠ <b>ต้นแบบ</b> — ข้อมูลตั้งต้นเป็นข้อมูลจำลอง ทุกอย่างเก็บในเบราว์เซอร์เครื่องนี้ ไม่ใช่ฐานข้อมูลกลาง<br>บัญชีทดลอง: นิสิต <b>6801001</b> · ผู้ดูแล <b>admin</b> · รหัสผ่านทุกบัญชี <b>demo1234</b><br>เลือกบทบาทให้ตรงกับบัญชี ระบบจะไม่ให้เข้าข้ามบทบาท · ระบบต้นแบบนี้ยังไม่มีความปลอดภัยระดับใช้งานจริง</div>`}</div>`}
+ ${SRV?`${st?`<button class="btn secondary" style="margin-top:10px" onclick="S.reg={step:1,id:'',name:''};S.err='';render()">สมัครสมาชิกนิสิต</button>`:""}<p class="note" style="margin-top:14px">🔒 ฐานข้อมูลกลาง · นิสิตสมัครได้ด้วยอีเมลมหาวิทยาลัย @msu.ac.th และยืนยัน OTP ก่อนเข้าใช้งาน</p><details class="note"><summary style="cursor:pointer">ลืมรหัสผ่าน?</summary>นิสิต: แจ้งผู้ดูแลระบบให้รีเซ็ตรหัสผ่าน · ผู้ดูแลระบบ: รีเซ็ตได้ที่ Apps Script — เข้าผิด 5 ครั้งระบบล็อก 5 นาที</details>`:`<div class="warnb" style="margin-top:14px">⚠ <b>ต้นแบบ</b> — ข้อมูลตั้งต้นเป็นข้อมูลจำลอง ทุกอย่างเก็บในเบราว์เซอร์เครื่องนี้ ไม่ใช่ฐานข้อมูลกลาง<br>บัญชีทดลอง: นิสิต <b>6801001</b> · ผู้ดูแล <b>admin</b> · รหัสผ่านทุกบัญชี <b>demo1234</b><br>ระบบต้นแบบนี้ยังไม่มีระบบสมัครสมาชิกจริง</div>`}</div>`;
+ return signup;
+}
 function head(){const u=S.user;return`<header><div class="logo"><div class="mark"><img src="${LOGO}" alt="Uniform Check"></div><div><h1>UNIFORM CHECK</h1><p class="sub">${esc(u.name)} · ${ROLE[u.role]} · วันนี้ ${fdate(todayKey())}</p></div></div><div class="flex" style="flex-wrap:nowrap">${SRV?`<button class="sm" onclick="refreshNow()" title="โหลดข้อมูลล่าสุด">⟳</button><button class="sm" onclick="S.pw={};render()" title="เปลี่ยนรหัสผ่าน">🔑</button>`:""}<button class="sm" onclick="logout()">ออก</button></div></header>${GAS&&u.role!="student"&&DB.sver!==NEED_VER?`<div class="warnb">⚠ ${esc(DB.sver?"Code.gs บนเซิร์ฟเวอร์เป็นรุ่น "+DB.sver+" แต่หน้าเว็บต้องการรุ่น "+NEED_VER+" — ":"")}${esc(oldSrvMsg("รุ่นใหม่"))}</div>`:""}${S.syncErr?`<div class="warnb">⚠ รายการล่าสุดบันทึกแล้ว แต่ข้อมูลบนหน้าจออาจไม่ใช่ล่าสุด — กด ⟳ เพื่อโหลดใหม่</div>`:""}${SRV?"":`<div class="warnb">โหมดต้นแบบ: ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น (ไม่มี Backend) · ข้อมูลที่มีป้าย [จำลอง] เป็นตัวอย่าง</div>`}${S.off?`<div class="warnb">📴 ออฟไลน์ — ยังบันทึกไม่ได้ ข้อมูลบนจอเป็นข้อมูลล่าสุดที่โหลดไว้</div>`:""}${S.hr&&u.role!="student"?hrBar():""}`}
 function hrBar(){const r=DB.rooms.find(x=>x.id==S.hr);return`<div class="${r?"card":"warnb"} flex" style="justify-content:space-between;padding:10px 14px">${r?`<span>📷 เปิดจาก QR ห้อง <b>${rn(r)}</b> — กรองเฉพาะห้องนี้</span>`:`<span>ไม่พบห้องตาม QR ในข้อมูลของเครื่องนี้ (รหัส ${esc(S.hr)})</span>`}<button class="sm" onclick="clearHr()">ปิด</button></div>`}
 function nav(){return`<nav><div>${TABS[S.user.role].map(t=>`<button class="${S.tab==t[0]?"on":""}" onclick="goTab('${t[0]}')">${t[1]}</button>`).join("")}</div></nav>`}
