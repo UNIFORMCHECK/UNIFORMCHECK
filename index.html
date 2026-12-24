@@ -204,7 +204,7 @@ async function api(fn,args,noTok,again){let r;const body=noTok?args:{p_token:TOK
  if(m){const uk=m.match(/^ไม่รู้จักคำสั่ง:\s*(\S*)/);if(uk)throw new Error(oldSrvMsg(uk[1]));if(/^GEO/.test(m)&&!noTok&&fn!="uc_geo"){if(!again&&await geoAgain())return api(fn,args,noTok,1);throw Object.assign(new Error(m.replace(/^GEO:\s*/,"")),{geo:1})}if(/^SESSION/.test(m)){if(!noTok)srvDrop();throw new Error("หมดเวลาการใช้งาน กรุณาเข้าสู่ระบบใหม่")}throw new Error(m)}
  return j}
 /* v8.2: หน้าเว็บกับ Code.gs คนละรุ่น → บอกวิธีแก้ให้ชัด (เดิมขึ้นแค่ "ไม่รู้จักคำสั่ง: …") */
-const NEED_VER="11.4.0-student-self-service";
+const NEED_VER="11.5.0-voting-room";
 function oldSrvMsg(fn){return"Apps Script ที่ URL นี้ยังเป็น Code.gs รุ่นเก่า (ไม่มีคำสั่ง "+(fn||"?")+") — วาง Code.gs รุ่น "+NEED_VER+" แล้วกด Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy · URL ที่หน้าเว็บนี้ใช้ลงท้าย …"+String(SB.gas||"").replace(/\/exec$/,"").slice(-8)+"/exec ต้องตรงกับใน Manage deployments"}
 function srvDrop(){TOK="";clearTimeout(cT);try{localStorage.removeItem("uc_tok");localStorage.removeItem("uc_cache")}catch(e){}S.user=null;S.cf=null;S.out=null;S.pw=null;S.rs=null;S.aud=null;S.geo=null;selfReset();DB=emptyDB();render()}
 /* v9.4: นำข้อมูลจาก uc_load มาใช้ (ใช้ได้ทั้งจากการโหลดปกติ, คำตอบของคำสั่งที่ส่ง p_reload และสำเนาในเครื่อง) */
