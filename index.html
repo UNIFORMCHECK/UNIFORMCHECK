@@ -204,7 +204,7 @@ async function api(fn,args,noTok,again){let r;const body=noTok?args:{p_token:TOK
  if(m){const uk=m.match(/^ไม่รู้จักคำสั่ง:\s*(\S*)/);if(uk)throw new Error(oldSrvMsg(uk[1]));if(/^GEO/.test(m)&&!noTok&&fn!="uc_geo"){if(!again&&await geoAgain())return api(fn,args,noTok,1);throw Object.assign(new Error(m.replace(/^GEO:\s*/,"")),{geo:1})}if(/^SESSION/.test(m)){if(!noTok)srvDrop();throw new Error("หมดเวลาการใช้งาน กรุณาเข้าสู่ระบบใหม่")}throw new Error(m)}
  return j}
 /* v8.2: หน้าเว็บกับ Code.gs คนละรุ่น → บอกวิธีแก้ให้ชัด (เดิมขึ้นแค่ "ไม่รู้จักคำสั่ง: …") */
-const NEED_VER="11.3.0-shared-ai-coin-no-rewards";
+const NEED_VER="11.3.1-shared-room-ai-coin-role-fix";
 function oldSrvMsg(fn){return"Apps Script ที่ URL นี้ยังเป็น Code.gs รุ่นเก่า (ไม่มีคำสั่ง "+(fn||"?")+") — วาง Code.gs รุ่น "+NEED_VER+" แล้วกด Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy · URL ที่หน้าเว็บนี้ใช้ลงท้าย …"+String(SB.gas||"").replace(/\/exec$/,"").slice(-8)+"/exec ต้องตรงกับใน Manage deployments"}
 function srvDrop(){TOK="";clearTimeout(cT);try{localStorage.removeItem("uc_tok");localStorage.removeItem("uc_cache")}catch(e){}S.user=null;S.cf=null;S.out=null;S.pw=null;S.rs=null;S.aud=null;S.geo=null;selfReset();DB=emptyDB();render()}
 /* v9.4: นำข้อมูลจาก uc_load มาใช้ (ใช้ได้ทั้งจากการโหลดปกติ, คำตอบของคำสั่งที่ส่ง p_reload และสำเนาในเครื่อง) */
@@ -702,7 +702,7 @@ function selfPut(r){if(!S.sf||!r)return;[r.main,r.item].forEach(x=>{if(!x)return
 async function selfGive(give){if(S.busy)return;if(give&&!S.sfAdult)return toast("กรุณายืนยันว่าอายุ 18 ปีขึ้นไปก่อน");
  S.busy=1;try{const r=await api("uc_self_consent",give?{p_give:true,p_adult:true,p_ver:S.sf.consent_ver}:{p_give:false});S.sf.consent=r.consent;S.sfAdult=0;S.busy=0;toast(give?"บันทึกความยินยอมแล้ว":"ถอนความยินยอมแล้ว — จะไม่ส่งรูปใด ๆ จนกว่าจะยินยอมใหม่")}
  catch(e){S.busy=0;toast(e.message);selfLoad()}}
-function selfDecline(){S.tab="me";S.sfAdult=0;toast("ไม่เป็นไร ส่วนอื่นของเว็บใช้ได้ตามปกติ")}
+function selfDecline(){S.tab=S.user&&S.user.role==="operator"?"rooms":"me";S.sfAdult=0;toast("ไม่เป็นไร ส่วนอื่นของเว็บใช้ได้ตามปกติ")}
 function selfDel(id){const all=!id;ask(all?"ลบประวัติประเมินตัวเองทั้งหมด?\nย้อนกลับไม่ได้ และโควตาของวันนี้ไม่คืน\nคอยน์ที่ได้รับแล้วไม่หาย":"ลบผลประเมินนี้?\nย้อนกลับไม่ได้ และโควตาของวันนี้ไม่คืน\nคอยน์ที่ได้รับแล้วไม่หาย",async()=>{
  if(S.busy)return;S.busy=1;try{await api("uc_self_delete",all?{p_all:true}:{p_id:id});S.busy=0;if(S.sf)S.sf.items=all?[]:S.sf.items.filter(x=>x.id!=id&&x.parent!=id);S.sfv="";toast("ลบแล้ว")}catch(e){S.busy=0;toast(e.message);selfLoad()}})}
 function selfItem(x,big){const td=x.day==todayKey(),can1=big&&td&&S.sf.on&&S.sf.consent&&S.sf.quota.left>0,un=(x.st||[]).includes("unclear");
